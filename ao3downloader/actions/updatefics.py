@@ -9,6 +9,15 @@ from ao3downloader.repo import Repository
 from tqdm import tqdm
 
 
+def _chapter_sort_key(work: dict[str, str]) -> tuple[int, int | str]:
+    chapters = work['chapters']
+    try:
+        return (0, int(chapters))
+    except ValueError:
+        # A malformed count must not hide a valid copy or abort the batch.
+        return (1, chapters)
+
+
 def action():
     fileops = FileOps()
     with Repository(fileops) as repo:
@@ -42,7 +51,7 @@ def action():
         works_cleaned = []
         works_sorted = sorted(works, key=lambda x: x['link'])
         for link, group in itertools.groupby(works_sorted, lambda x: x['link']):
-            chapters = min(group, key=lambda x: x['chapters'])['chapters']
+            chapters = min(group, key=_chapter_sort_key)['chapters']
             works_cleaned.append({'link': link, 'chapters': chapters})
 
         print(strings.UPDATE_INFO_URLS_DONE)
