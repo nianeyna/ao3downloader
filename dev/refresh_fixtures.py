@@ -20,12 +20,14 @@ from bs4 import BeautifulSoup
 
 from ao3downloader import exceptions, parse_soup, strings
 from ao3downloader.repo import Repository
-from ao3downloader.parse_text import get_work_number, get_payload
+from ao3downloader.parse_text import get_id_search_url, get_work_number, get_payload
 
 
 class RefreshAbortedException(Exception):
     """Raised when the runner itself appears to be blocked, making further requests pointless."""
 
+
+ID_SEARCH_URL = get_id_search_url(["218676", "334557"]).removeprefix(strings.AO3_BASE_URL)
 
 FIXTURES = [
     # # currently has to be updated manually - the refresh script never picks up the gate page, for some reason
@@ -42,6 +44,9 @@ FIXTURES = [
     {"name": "multipleSeries.html",        "url": "/works/41214669",                   "type": "page"},
     {"name": "unlockedWork.html",          "url": "/works/41822007",                   "type": "page"},
     {"name": "unlockedWorkNoSkin.html",    "url": "/works/23009290",                   "type": "page"},
+    # search results for the works that have ebook fixtures, requested the same way the script
+    # looks up works by id, so a change to how ao3 handles that search shows up as a test failure
+    {"name": "workIdSearch.html",          "url": ID_SEARCH_URL,                       "type": "page"},
 
     # logged-out ebooks
     {"name": "incompleteWork.epub",        "url": "/works/218676",                     "type": "book"},

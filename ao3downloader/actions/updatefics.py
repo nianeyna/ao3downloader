@@ -67,5 +67,7 @@ def action():
 
         ao3 = Ao3(repo, fileops, download_filetypes, None, False, images)
 
+        listings = ao3.work_listings(work['link'] for work in works_cleaned)
+
         for work in tqdm(works_cleaned):
-            ao3.update(work['link'], work['chapters'])
+            ao3.update(work['link'], work['chapters'], listings.get(work['link']))

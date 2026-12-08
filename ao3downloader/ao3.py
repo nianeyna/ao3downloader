@@ -1,7 +1,9 @@
 """Download works from ao3."""
 
+import itertools
 import os
 import traceback
+from typing import Callable, Collection, Iterable
 
 import requests
 from bs4 import BeautifulSoup
@@ -9,6 +11,46 @@ from bs4 import BeautifulSoup
 from ao3downloader import exceptions, parse_soup, parse_text, strings
 from ao3downloader.fileio import FileOps
 from ao3downloader.repo import Repository
+
+
+class WorkListings:
+    """Generates synthetic work listing pages based on work ids, for more efficient metadata lookups."""
+
+    def __init__(
+            self,
+            fetch: Callable[[list[str]], BeautifulSoup | None],
+            links: Iterable[str],
+            skip: Collection[str] = ()) -> None:
+        skipped = set(skip)
+        worknums = [self.get_work_number(x) for x in links if x not in skipped]
+        self.fetch = fetch
+        self.pending = dict.fromkeys(x for x in worknums if x)
+        self.batch: list[str] = []
+        self.listing: BeautifulSoup | None = None
+
+
+    def get(self, link: str) -> BeautifulSoup | None:
+        """Get a listing page that was requested for this work, or None if there isn't one."""
+
+        worknum = self.get_work_number(link)
+        if not worknum: return None
+
+        if worknum in self.pending:
+            del self.pending[worknum]
+            others = list(itertools.islice(self.pending, strings.AO3_ID_SEARCH_BATCH_SIZE - 1))
+            for other in others: del self.pending[other]
+            self.batch = [worknum] + others
+            self.listing = self.fetch(self.batch)
+
+        return self.listing if worknum in self.batch else None
+
+
+    @staticmethod
+    def get_work_number(link: str) -> str | None:
+        """Get the work number from a link, ignoring links to other sites."""
+
+        if strings.AO3_DOMAIN not in link.lower(): return None
+        return parse_text.get_work_number(link)
 
 
 class Ao3:
@@ -30,25 +72,26 @@ class Ao3:
         self.mark = mark
         self.debug = fileops.get_ini_value_boolean(strings.INI_DEBUG_LOGGING, False)
         self.workskins = fileops.get_ini_value_boolean(strings.INI_LOG_WORKSKINS, False)
+        self.id_search = fileops.get_ini_value_boolean(strings.INI_USE_ID_SEARCH, True)
 
 
-    def download(self, link: str, visited: list[str] | None = None) -> None:
+    def download(self, link: str, visited: list[str] | None = None, listing_soup: BeautifulSoup | None = None) -> None:
 
         log = {}
-        if not visited: visited = []
+        if visited is None: visited = []
 
         try:
-            self.download_recursive(link, log, visited)
+            self.download_recursive(link, log, visited, listing_soup)
         except Exception as e:
             self.log_error(log, e)
 
 
-    def update(self, link: str, chapters: str) -> None:
-        
+    def update(self, link: str, chapters: str, listing_soup: BeautifulSoup | None = None) -> None:
+
         log = {}
-        
+
         try:
-            self.download_work(link, log, chapters)
+            self.update_work(link, log, chapters, listing_soup)
         except Exception as e:
             self.log_error(log, e)
 
@@ -121,8 +164,10 @@ class Ao3:
                 if total_pages is None:
                     total_pages = parse_soup.get_total_pages(thesoup)
                 urls = parse_soup.get_work_and_series_urls(thesoup, include_series)
+                listings = self.page_listings(thesoup, urls, links_list, metadata)
                 for url in urls:
-                    self.get_work_links_recursive(links_list, url, visited_series, metadata, thesoup)
+                    listing = listings.get(url)
+                    self.get_work_links_recursive(links_list, url, visited_series, metadata, thesoup if listing is None else listing)
                 pagenum = parse_text.get_page_number(link)
                 if not total_pages or pagenum >= total_pages:
                     break
@@ -143,7 +188,7 @@ class Ao3:
 
         if parse_text.is_work(link):
             log = {}
-            self.download_work(link, log, None, listing_soup)
+            self.download_work(link, log, listing_soup)
         elif parse_text.is_series(link):
             log = {}
             self.download_series(link, log, visited)        
@@ -158,8 +203,10 @@ class Ao3:
                 if total_pages is None:
                     total_pages = parse_soup.get_total_pages(thesoup)
                 urls = parse_soup.get_work_and_series_urls(thesoup, include_series)
+                listings = self.page_listings(thesoup, urls, visited, self.can_download_from_blurb())
                 for url in urls:
-                    self.download_recursive(url, log, visited, thesoup)
+                    listing = listings.get(url)
+                    self.download_recursive(url, log, visited, thesoup if listing is None else listing)
                 if not self.mark:
                     pagenum = parse_text.get_page_number(link)
                     if not total_pages or pagenum >= total_pages:
@@ -201,13 +248,17 @@ class Ao3:
             self.log_error(log, e)
 
 
-    def download_work(self, link: str, log: dict, chapters: str | None, listing_soup: BeautifulSoup | None = None) -> None:
+    def download_work(
+            self,
+            link: str,
+            log: dict,
+            listing_soup: BeautifulSoup | None = None,
+            work_soup: BeautifulSoup | None = None) -> None:
         """Download a single work"""
 
         try:
             log['link'] = link
-            downloaded = self.try_download(link, log, chapters, listing_soup)
-            if downloaded == False: return
+            self.try_download(link, log, listing_soup, work_soup)
         except Exception as e:
             self.log_error(log, e)
         else:
@@ -215,20 +266,56 @@ class Ao3:
             self.fileops.write_log(log)
 
 
-    def try_download(self, work_url: str, log: dict, chapters: str | None, listing_soup: BeautifulSoup | None = None) -> bool:
-        """Main download logic"""
+    def update_work(self, link: str, log: dict, chapters: str, listing_soup: BeautifulSoup | None = None) -> None:
+        """Download a single work, but only if it has more chapters than the given chapter count"""
 
-        if self.try_download_from_blurb(work_url, log, chapters, listing_soup):
-            return True
+        work_soup = None
+
+        try:
+            log['link'] = link
+            current = self.get_blurb_chapters(link, listing_soup)
+            if current is None:
+                work_soup = self.get_work_soup(link)
+                current = parse_soup.get_current_chapters(work_soup)
+            if int(current) <= int(chapters): return
+        except Exception as e:
+            self.log_error(log, e)
+            return
+
+        self.download_work(link, log, listing_soup, work_soup)
+
+
+    def get_blurb_chapters(self, work_url: str, listing_soup: BeautifulSoup | None) -> str | None:
+        """Get the current chapter count for a work from its listing blurb, or None if that isn't possible."""
+
+        if listing_soup is None: return None
+        blurb = parse_soup.get_work_blurb(listing_soup, work_url)
+        if blurb is None: return None
+        current = parse_soup.get_current_chapters(blurb)
+        return current if current.isdigit() else None
+
+
+    def get_work_soup(self, work_url: str) -> BeautifulSoup:
+        """Get the work page, proceeding through any gates"""
 
         thesoup = self.repo.get_soup(work_url)
-        thesoup = self.proceed(thesoup)
+        return self.proceed(thesoup)
 
-        if chapters is not None: # TODO this is a super awkward place for this logic to be and I don't like it.
-            currentchapters = parse_soup.get_current_chapters(thesoup)
-            if int(currentchapters) <= int(chapters):
-                return False
-        
+
+    def try_download(
+            self,
+            work_url: str,
+            log: dict,
+            listing_soup: BeautifulSoup | None = None,
+            work_soup: BeautifulSoup | None = None) -> None:
+        """Main download logic"""
+
+        if work_soup is None:
+            if self.try_download_from_blurb(work_url, log, listing_soup): return
+            work_soup = self.get_work_soup(work_url)
+
+        thesoup = work_soup
+
         pattern = self.fileops.get_ini_value(strings.INI_NAME_PATTERN, strings.INI_DEFAULT_NAME_PATTERN)
         maximum = self.fileops.get_ini_value_integer(strings.INI_NAME_LENGTH, strings.INI_DEFAULT_NAME_LENGTH)
         title = parse_soup.get_title(thesoup, work_url, pattern)
@@ -262,20 +349,14 @@ class Ao3:
         if self.mark:
             self.repo.mark_work_as_read(thesoup, work_url)
 
-        return True
 
-
-    def try_download_from_blurb(self, work_url: str, log: dict, chapters: str | None, listing_soup: BeautifulSoup | None) -> bool:
+    def try_download_from_blurb(self, work_url: str, log: dict, listing_soup: BeautifulSoup | None) -> bool:
         """Download a work using links constructed from listing blurb data. Returns False if this isn't possible."""
 
         if listing_soup is None: return False # no listing available
-        if self.workskins: return False # workskin status can only be determined from the work page
-        if self.images: return False # images cannot be downloaded from a listing
-        if self.mark: return False # mark as read requires a csrf token from the work page
+        if not self.can_download_from_blurb(): return False
 
-        # some filename patterns require visiting the work page
         pattern = self.fileops.get_ini_value(strings.INI_NAME_PATTERN, strings.INI_DEFAULT_NAME_PATTERN)
-        if any(f'{{{token}}}' in pattern for token in strings.AO3_WORK_PAGE_ONLY_TOKENS): return False
 
         # make sure the blurb is actually available
         blurb = parse_soup.get_work_blurb(listing_soup, work_url)
@@ -310,6 +391,62 @@ class Ao3:
 
         log['title'] = title
         return True
+
+
+    def can_download_from_blurb(self) -> bool:
+        """Check whether the current options allow works to be downloaded without visiting the work page."""
+
+        if self.workskins: return False # workskin status can only be determined from the work page
+        if self.images: return False # images cannot be downloaded from a listing
+        if self.mark: return False # mark as read requires a csrf token from the work page
+
+        # some filename patterns require visiting the work page
+        pattern = self.fileops.get_ini_value(strings.INI_NAME_PATTERN, strings.INI_DEFAULT_NAME_PATTERN)
+        if any(f'{{{token}}}' in pattern for token in strings.AO3_WORK_PAGE_ONLY_TOKENS): return False
+
+        return True
+
+
+    def work_listings(self, links: Iterable[str], skip: Collection[str] = ()) -> WorkListings:
+        """Prepare a synthetic work listing generator from the given work links."""
+
+        return WorkListings(self.get_id_search_soup, links, skip)
+
+
+    def download_listings(self, links: Iterable[str], skip: Collection[str] = ()) -> WorkListings:
+        """Prepare a synthetic work listing generator from the given work links,
+        or an empty generator if the current run cannot make use of work blurbs."""
+
+        return self.work_listings(links if self.can_download_from_blurb() else [], skip)
+
+
+    def page_listings(self, page_soup: BeautifulSoup, urls: list[str], skip: Collection[str], wanted: bool) -> WorkListings:
+        """Prepare a synthetic work listing generator for work links on the given page that do not already have blurbs."""
+
+        missing = parse_soup.get_work_urls_without_blurbs(page_soup, urls) if wanted and self.id_search else []
+        return self.work_listings(missing, skip)
+
+
+    def get_id_search_soup(self, worknums: list[str]) -> BeautifulSoup | None:
+        """Get a listing page for a set of works by searching for their work numbers. Works that
+        aren't visible in search (e.g. deleted or locked) will not have a blurb on the page.
+        Returns None if looking works up this way is turned off or has stopped working."""
+
+        if not self.id_search: return None
+
+        link = parse_text.get_id_search_url(worknums)
+
+        try:
+            soup = self.repo.get_soup(link, strings.AO3_ID_SEARCH_MAX_RETRIES)
+            if not parse_soup.is_work_search_results(soup):
+                raise exceptions.IdSearchException(strings.ERROR_ID_SEARCH_PAGE)
+            return soup
+        except Exception as e:
+            self.id_search = False
+            self.fileops.write_log({
+                'link': link, 'message': strings.INFO_ID_SEARCH_FAILED,
+                'error': str(e), 'stacktrace': traceback.format_exc()})
+            return None
 
 
     def is_download_response(self, response: requests.Response, filetype: str) -> bool:

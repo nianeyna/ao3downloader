@@ -15,7 +15,7 @@ def action():
         path = shared.links_file()
         
         with open(path) as f:
-            links = f.readlines()
+            links = [x.strip() for x in f.readlines()]
 
         shared.ao3_login(repo, fileops)
 
@@ -24,5 +24,7 @@ def action():
         print(strings.AO3_INFO_DOWNLOADING)
 
         ao3 = Ao3(repo, fileops, filetypes, 0, True, images)
+        listings = ao3.download_listings(links, visited)
+
         for link in tqdm(links):
-            ao3.download(link.strip(), visited)
+            ao3.download(link, visited, None if link in visited else listings.get(link))

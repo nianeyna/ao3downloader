@@ -335,6 +335,12 @@ def get_work_blurb(soup: BeautifulSoup, link: str) -> Tag | None:
     return blurb if isinstance(blurb, Tag) else None
 
 
+def get_work_urls_without_blurbs(soup: BeautifulSoup, urls: list[str]) -> list[str]:
+    """Get the work links from a list of links that don't have a blurb on a listing page"""
+
+    return [x for x in urls if parse_text.is_work(x) and get_work_blurb(soup, x) is None]
+
+
 def get_blurb_updated_timestamp(blurb: Tag) -> str | None:
     """Get the unix timestamp of the work's last update."""
 
@@ -396,6 +402,13 @@ def is_hidden(soup: BeautifulSoup) -> bool:
 
 def is_explicit(soup: BeautifulSoup) -> bool:
     return soup.find('p', class_='caution') is not None
+
+
+def is_work_search_results(soup: BeautifulSoup) -> bool:
+    """Check that a page is a work search that ao3 was able to run, as opposed to an error or some other page."""
+
+    if soup.find('div', id='main', class_='works-search') is None: return False
+    return soup.select_one('div.flash.error') is None
 
 
 def is_logged_in(soup: BeautifulSoup) -> bool:

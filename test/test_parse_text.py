@@ -1,9 +1,11 @@
 import datetime
 import os
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 import ao3downloader.parse_text as parse_text
+from ao3downloader import strings
 
 
 # region normalize_path_input
@@ -84,7 +86,7 @@ def test_get_valid_filename_whitespace():
 
 
 def test_get_valid_filename_invalid_characters():
-    filename = ['invalid', 'filename<>:"\|?*.']
+    filename = ['invalid', r'filename<>:"\|?*.']
     result = parse_text.get_valid_filename(filename, 50)
     assert result == os.path.join('invalid', 'filename')
 
@@ -207,6 +209,23 @@ def test_get_download_slug_short_titles_fall_back_to_work_id(title: str, expecte
 def test_get_download_url_formats_link() -> None:
     result = parse_text.get_download_url('123', 'My_Work', 'EPUB', '1700000000')
     assert result == 'https://archiveofourown.org/downloads/123/My_Work.epub?updated_at=1700000000'
+
+# endregion
+
+
+# region get_id_search_url
+
+def test_get_id_search_url_searches_for_all_work_numbers() -> None:
+    result = parse_text.get_id_search_url(['111', '222', '333'])
+    parsed = urlparse(result)
+    assert result.startswith(strings.AO3_BASE_URL)
+    assert parsed.path == '/works/search'
+    assert parse_qs(parsed.query) == {'work_search[query]': ['id:(111 OR 222 OR 333)']}
+
+
+def test_get_id_search_url_is_not_mistaken_for_a_work_link() -> None:
+    """The search link is passed around alongside work links, and contains work numbers."""
+    assert not parse_text.is_work(parse_text.get_id_search_url(['111', '222']))
 
 # endregion
 
@@ -369,6 +388,18 @@ def test_get_current_chapters_multi_digit():
     text = 'Chapters: 42/100 Words: 5000'
     index = text.find('/')
     assert parse_text.get_current_chapters(text, index) == '42'
+
+
+@pytest.mark.parametrize('text, current, total', [
+    ('Chapters: 1,024/1,030 Words: 5000', '1024', '1030'),
+    ('Chapters: 5/? Words: 5000', '5', ''),
+], ids=['thousands separators', 'unknown total'])
+def test_get_chapters_keeps_only_digits(text, current, total):
+    # the counts are compared to each other and converted to numbers, so both have to be
+    # plain digits, and an unknown total has to differ from every possible current count
+    index = text.find('/')
+    assert parse_text.get_current_chapters(text, index) == current
+    assert parse_text.get_total_chapters(text, index) == total
 
 
 def test_get_current_chapters_handles_index_0():

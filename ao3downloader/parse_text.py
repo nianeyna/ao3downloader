@@ -1,6 +1,7 @@
 import datetime
 import os
 import re
+from urllib.parse import urlencode
 
 from unidecode import unidecode
 
@@ -109,6 +110,16 @@ def get_download_url(worknum: str, slug: str, filetype: str, updated: str) -> st
     """
 
     return strings.AO3_DOWNLOAD_URL.format(worknum, slug, filetype.lower(), updated)
+
+
+def get_id_search_url(worknums: list[str]) -> str:
+    """
+    constructs a link to an ao3 work search for the works with the given work numbers.
+    the results page contains a listing blurb for each of the works that is visible in search
+    """
+
+    query = strings.AO3_ID_SEARCH_QUERY.format(strings.AO3_ID_SEARCH_SEPARATOR.join(worknums))
+    return strings.AO3_ID_SEARCH_URL.format(urlencode({strings.AO3_ID_SEARCH_PARAM: query}))
 
 
 def get_work_number(link: str) -> str | None:
@@ -232,6 +243,7 @@ def get_total_chapters(text: str, index: int) -> str:
             break
         else:
             totalchap += c
+    totalchap = re.sub(r'\D', '', totalchap)
     return totalchap
 
 
@@ -250,6 +262,7 @@ def get_current_chapters(text: str, index: int) -> str:
         else:
             currentchap += c
     currentchap = currentchap[::-1]
+    currentchap = re.sub(r'\D', '', currentchap)
     return currentchap
 
 

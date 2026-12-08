@@ -26,6 +26,7 @@ INI_MAX_RETRIES = 'MaxRetries'
 INI_MAX_TIMEOUTS = 'MaxTimeouts'
 INI_DOWNLOAD_FOLDER = 'DownloadFolder'
 INI_LOG_WORKSKINS = 'LogCustomWorkSkins'
+INI_USE_ID_SEARCH = 'UseWorkIdSearch'
 
 INI_DEFAULT_NAME_LENGTH = 50
 INI_DEFAULT_NAME_PATTERN = '{worknum} {title} - {author}'
@@ -134,6 +135,7 @@ INFO_LINKS_LIST_CANCELED = '\nlink list generation manually canceled. list may n
 INFO_NO_WORKS_ON_PAGE = 'ending scrape because no work or series urls were found on page'
 INFO_PAGE_LIMIT_REACHED = 'ending scrape because page limit was reached'
 INFO_CONSTRUCTED_LINK_REJECTED = 'constructed download link was rejected; falling back to work page'
+INFO_ID_SEARCH_FAILED = 'could not look up works by id; works will be looked up individually for the rest of this run'
 
 MESSAGE_TOO_MANY_REQUESTS = 'ao3 has requested a {} second break\npaused at: {}\nresuming at: {}'
 MESSAGE_RESUMING = 'resuming execution'
@@ -163,6 +165,12 @@ AO3_BASE_URL = 'https://' + AO3_DOMAIN
 AO3_LOGIN_URL = AO3_BASE_URL + '/users/login'
 AO3_MARK_READ_URL = AO3_BASE_URL + '/works/{}/mark_as_read'
 AO3_DOWNLOAD_URL = AO3_BASE_URL + '/downloads/{}/{}.{}?updated_at={}'
+AO3_ID_SEARCH_URL = AO3_BASE_URL + '/works/search?{}'
+AO3_ID_SEARCH_PARAM = 'work_search[query]'
+AO3_ID_SEARCH_QUERY = 'id:({})'
+AO3_ID_SEARCH_SEPARATOR = ' OR '
+AO3_ID_SEARCH_BATCH_SIZE = 20
+AO3_ID_SEARCH_MAX_RETRIES = 3 # the search only saves requests, so it isn't worth a long wait
 
 # filename pattern tokens that cannot be derived from listing blurbs
 AO3_WORK_PAGE_ONLY_TOKENS = ['published']
@@ -204,6 +212,7 @@ ERROR_MARK_READ_SKIP = 'Skipping marking work as read; could not find form input
 ERROR_PDF_PARSE = 'Problem parsing pdf; skipping update check'
 ERROR_SERIES_LINK = 'Expected series information, but could not find it'
 ERROR_WORK_BLURB = 'Could not find work metadata in list'
+ERROR_ID_SEARCH_PAGE = 'Response to work id search was not a search results page'
 
 FAILED_LOGIN_NOT_FOUND = 'could not retrieve login page'
 FAILED_LOGIN_NO_RESPONSE = 'could not get a response from login request'

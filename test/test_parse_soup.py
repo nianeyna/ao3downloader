@@ -469,6 +469,45 @@ def test_get_blurb_updated_timestamp_is_unix_timestamp(fixture_soup, fixture):
     assert timestamp.isdigit()
 
 
+ID_SEARCH_FIXTURE = 'workIdSearch'
+ID_SEARCH_WORKNUMS = ['218676', '334557'] # the works that dev/refresh_fixtures.py searches for
+
+# these tests are a canary for looking works up by id: if ao3 changes how the search
+# query is interpreted, or what the results contain, the refreshed fixture fails here
+id_search_fixture = pytest.mark.skipif(
+    not os.path.exists(os.path.join(FIXTURES_DIR, ID_SEARCH_FIXTURE + '.html')),
+    reason=f'run dev/refresh_fixtures.py --only-new to download the {ID_SEARCH_FIXTURE} fixture')
+
+
+@id_search_fixture
+def test_work_id_search_returns_only_the_requested_works(fixture_soup):
+    soup = fixture_soup(ID_SEARCH_FIXTURE)
+    urls = parse_soup.get_work_urls(soup)
+
+    # a page that stops being recognised turns the lookup off for the whole run
+    assert parse_soup.is_work_search_results(soup)
+    assert sorted(urls) == sorted(parse_soup.get_full_work_url(f'/works/{x}') for x in ID_SEARCH_WORKNUMS)
+
+
+@id_search_fixture
+@pytest.mark.parametrize('worknum', ID_SEARCH_WORKNUMS)
+def test_work_id_search_blurbs_can_be_downloaded_from(fixture_soup, worknum):
+    blurb = _work_blurb(fixture_soup, ID_SEARCH_FIXTURE, worknum)
+    timestamp = parse_soup.get_blurb_updated_timestamp(blurb)
+
+    assert timestamp is not None and timestamp.isdigit()
+    assert parse_soup.get_current_chapters(blurb).isdigit()
+
+
+def test_get_work_urls_without_blurbs(fixture_soup):
+    soup = fixture_soup('bookmarks')
+    on_page = 'https://archiveofourown.org/works/66326125'
+    not_on_page = 'https://archiveofourown.org/works/99999999999'
+    series = 'https://archiveofourown.org/series/123'
+
+    assert parse_soup.get_work_urls_without_blurbs(soup, [on_page, not_on_page, series]) == [not_on_page]
+
+
 def test_get_blurb_updated_timestamp_none_when_comment_missing():
     # subscription listings (and any other listing without full blurbs) have no updated_at comment
     html = (

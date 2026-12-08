@@ -186,6 +186,21 @@ def test_my_request_exhausts_max_retries_and_raises_invalid_status(mock_repo):
     assert mock_repo.session.request.call_count == 3
 
 
+@pytest.mark.parametrize('configured, requested, expected_calls', [
+    (30, 2, 3),
+    (0, 2, 3),
+    (1, 2, 2),
+], ids=['lower than configured', 'configured is unlimited', 'configured is stricter'])
+def test_my_request_caller_can_lower_max_retries(mock_repo, configured, requested, expected_calls):
+    mock_repo.max_retries = configured
+    mock_repo.session.request.return_value = make_response(status_code=502)
+
+    with pytest.raises(exceptions.InvalidStatusCodeException):
+        mock_repo.my_request('GET', AO3_URL, max_retries=requested)
+
+    assert mock_repo.session.request.call_count == expected_calls
+
+
 def test_my_request_unlimited_retries_when_max_retries_zero(mock_repo):
     mock_repo.max_retries = 0
     responses = [make_response(status_code=502)] * 5 + [make_response(status_code=200, text='ok')]

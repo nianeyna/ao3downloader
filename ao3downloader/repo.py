@@ -48,10 +48,10 @@ class Repository:
         return xml
 
 
-    def get_soup(self, url: str) -> BeautifulSoup:
+    def get_soup(self, url: str, max_retries: int | None = None) -> BeautifulSoup:
         """Get BeautifulSoup object from a url."""
 
-        html = self.my_request('GET', url).text
+        html = self.my_request('GET', url, max_retries=max_retries).text
         soup = BeautifulSoup(html, 'html.parser')
         return soup
 
@@ -68,8 +68,17 @@ class Repository:
         return self.my_request('GET', url)
 
 
-    def my_request(self, method: str, url: str, data: dict[str, str] | None = None) -> requests.Response:
-        """Get response from a url."""
+    def my_request(
+            self,
+            method: str,
+            url: str,
+            data: dict[str, str] | None = None,
+            max_retries: int | None = None) -> requests.Response:
+        """Get response from a url. A request that the script can do without may pass
+        max_retries to give up sooner than the configured limit would."""
+
+        # zero means unlimited, so a configured limit only wins if it is the stricter of the two
+        if max_retries is None or 0 < self.max_retries < max_retries: max_retries = self.max_retries
 
         # normalize http -> https for ao3 links. older downloaded works may contain http
         # links in their embedded metadata, and the resulting redirect trips cloudflare.
@@ -80,7 +89,7 @@ class Repository:
         timeouts = 0
 
         while True:
-            should_retry = strings.AO3_DOMAIN in url.lower() and (self.max_retries == 0 or attempt < self.max_retries)
+            should_retry = strings.AO3_DOMAIN in url.lower() and (max_retries == 0 or attempt < max_retries)
             retry_delay = self.get_delay(attempt)
 
             try:
