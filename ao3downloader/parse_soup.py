@@ -286,6 +286,14 @@ def get_series_from_span(tag: Tag) -> tuple[str, str]:
     return series_title, work_index
 
 
+def get_blurb_category(blurb: Tag) -> str:
+    """Get the categories of a work from its listing blurb, or an empty string if it has none"""
+
+    # blurbs show a placeholder for works without a category, while work pages show nothing - standardize to nothing
+    category = get_text_or_empty(blurb, 'span.category')
+    return '' if category == strings.AO3_NO_CATEGORY else category
+
+
 def get_work_metadata_from_list(soup: BeautifulSoup, link: str) -> dict:
     metadata = {}
     try:
@@ -310,7 +318,7 @@ def get_work_metadata_from_list(soup: BeautifulSoup, link: str) -> dict:
         metadata['words'] = get_text_or_empty(blurb, 'dd.words')
         metadata['rating'] = get_text_or_empty(blurb, 'span.rating')
         metadata['chapters'] = get_text_or_empty(blurb, 'dd.chapters')
-        metadata['categories'] = get_text_or_empty(blurb, 'span.category')
+        metadata['categories'] = get_blurb_category(blurb)
         metadata['complete'] = get_text_or_empty(blurb, 'span.iswip') == 'Complete Work'
         metadata['series'] = [' '.join(x.get_text().split()) for x in blurb.select('ul[class="series"] li')]
         metadata['updated'] = get_text_or_empty(blurb, 'div.header p.datetime')
@@ -365,7 +373,7 @@ def get_work_metadata_from_blurb(blurb: Tag, link: str) -> dict:
     metadata['pairing'] = str.join(', ', list(map(lambda x: x.get_text(), blurb.select('li.relationships a'))))
     metadata['rating'] = get_text_or_empty(blurb, 'span.rating')
     metadata['warning'] = str.join(', ', list(map(lambda x: x.get_text(), blurb.select('li.warnings a'))))
-    metadata['category'] = get_text_or_empty(blurb, 'span.category')
+    metadata['category'] = get_blurb_category(blurb)
     metadata['words'] = get_text_or_empty(blurb, 'dd.words').replace(',', '').strip()
     metadata['chapters'] = get_current_chapters(blurb)
     metadata['language'] = get_text_or_empty(blurb, 'dd.language')

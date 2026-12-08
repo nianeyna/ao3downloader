@@ -175,6 +175,7 @@ AO3_ID_SEARCH_MAX_RETRIES = 3 # the search only saves requests, so it isn't wort
 # filename pattern tokens that cannot be derived from listing blurbs
 AO3_WORK_PAGE_ONLY_TOKENS = ['published']
 
+AO3_NO_CATEGORY = 'No category'
 AO3_PROCEED = 'Yes, Continue'
 AO3_MARK_READ = 'Mark as Read'
 

@@ -563,6 +563,23 @@ def test_get_work_metadata_from_blurb_matches_work_page_with_status_date(fixture
     assert blurb_metadata == {key: work_metadata[key] for key in blurb_metadata}
 
 
+def test_get_work_metadata_from_blurb_no_category_matches_work_page(fixture_soup):
+    # no fixture work without a category has both a blurb and a work page, so this
+    # compares two different works: the blurb's 'No category' placeholder has to
+    # come out the same as the work page, which leaves the category row out entirely
+    blurb_metadata = _blurb_metadata(fixture_soup, 'bookmarks', '218635')
+    work_metadata = parse_soup.get_work_metadata_from_work(
+        fixture_soup('multipleSeries'), 'https://archiveofourown.org/works/41214669')
+
+    assert blurb_metadata['category'] == work_metadata['category'] == ''
+
+
+def test_get_work_metadata_from_list_no_category_is_blank(fixture_soup):
+    # the csv column should be empty for these works, not hold ao3's placeholder text
+    assert _list_metadata(fixture_soup, 'bookmarks', '218635')['categories'] == ''
+    assert _list_metadata(fixture_soup, 'bookmarks', '66326125')['categories'] != ''
+
+
 def test_get_work_metadata_from_blurb_multiple_series(fixture_soup):
     result = _blurb_metadata(fixture_soup, 'bookmarks', '34816549')
 
