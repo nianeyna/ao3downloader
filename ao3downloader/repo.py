@@ -22,9 +22,11 @@ class Repository:
     retry_initial_delay = 0.1
     retry_max_delay = 30
 
-    # backoff for a 429 that does not say how long to wait (tmr = too many requests)
-    tmr_initial_delay = 0.1
-    tmr_max_delay = 30
+    # backoff for a 429 that does not say how long to wait (tmr = too many requests).
+    # in testing these cleared within a few seconds, but retries sooner than about half
+    # a second were mostly rejected again. the maximum is an arbitrary but polite ceiling.
+    tmr_initial_delay = 2
+    tmr_max_delay = 60
 
 
     def __init__(self, fileops: FileOps) -> None:
