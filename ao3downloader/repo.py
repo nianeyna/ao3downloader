@@ -22,6 +22,10 @@ class Repository:
     retry_initial_delay = 0.1
     retry_max_delay = 30
 
+    # backoff for a 429 that does not say how long to wait (tmr = too many requests)
+    tmr_initial_delay = 0.1
+    tmr_max_delay = 30
+
 
     def __init__(self, fileops: FileOps) -> None:
         self.fileops = fileops
@@ -74,8 +78,7 @@ class Repository:
             url: str,
             data: dict[str, str] | None = None,
             max_retries: int | None = None) -> requests.Response:
-        """Get response from a url. A request that the script can do without may pass
-        max_retries to give up sooner than the configured limit would."""
+        """Get response from a url."""
 
         # zero means unlimited, so a configured limit only wins if it is the stricter of the two
         if max_retries is None or 0 < self.max_retries < max_retries: max_retries = self.max_retries
@@ -87,6 +90,7 @@ class Repository:
 
         attempt = 0
         timeouts = 0
+        tmr_attempt = 0
 
         while True:
             should_retry = strings.AO3_DOMAIN in url.lower() and (max_retries == 0 or attempt < max_retries)
@@ -127,13 +131,22 @@ class Repository:
                 try:
                     pause_time = int(response.headers['retry-after'])
                 except:
-                    pause_time = 300  # default to 5 minutes in case there was a problem getting retry-after
+                    pause_time = 0
                 if pause_time <= 0:
-                    pause_time = 300  # default to 5 minutes if retry-after is an invalid value
+                    tmr_delay = self.get_tmr_delay(tmr_attempt)
+                    tmr_attempt += 1
+                    tmr_delay_message = strings.MESSAGE_TMR_BACKOFF.format(tmr_attempt, tmr_delay)
+                    self.log_debug(url, tmr_delay_message)
+                    print(tmr_delay_message)
+                    sleep(tmr_delay)
+                    continue
                 now = datetime.datetime.now()
                 later = now + datetime.timedelta(0, pause_time)
-                print(strings.MESSAGE_TOO_MANY_REQUESTS.format(pause_time, now.strftime('%H:%M:%S'), later.strftime('%H:%M:%S')))
+                tmr_message = strings.MESSAGE_TMR.format(pause_time, now.strftime('%H:%M:%S'), later.strftime('%H:%M:%S'))
+                self.log_debug(url, tmr_message)
+                print(tmr_message)
                 sleep(pause_time)
+                self.log_debug(url, strings.MESSAGE_RESUMING)
                 print(strings.MESSAGE_RESUMING)
                 continue
 
@@ -148,10 +161,7 @@ class Repository:
 
             if self.extra_wait > 0: sleep(self.extra_wait)
 
-            if self.debug:
-                self.fileops.write_log(
-                    {'link': url, 'message': strings.MESSAGE_SUCCESS.format(method, response.status_code),
-                     'level': 'debug'})
+            self.log_debug(url, strings.MESSAGE_SUCCESS.format(method, response.status_code))
 
             return response
 
@@ -230,10 +240,21 @@ class Repository:
 
 
     def get_delay(self, attempt: int) -> float:
-        delay = self.retry_initial_delay * (2 ** attempt)
-        if delay > self.retry_max_delay:
-            return self.retry_max_delay
-        return delay
+        return self.backoff(self.retry_initial_delay, self.retry_max_delay, attempt)
+
+
+    def get_tmr_delay(self, attempt: int) -> float:
+        return self.backoff(self.tmr_initial_delay, self.tmr_max_delay, attempt)
+
+
+    @staticmethod
+    def backoff(initial_delay: float, max_delay: float, attempt: int) -> float:
+        return min(initial_delay * (2 ** attempt), max_delay)
+
+
+    def log_debug(self, url: str, message: str):
+        if not self.debug: return
+        self.fileops.write_log({'link': url, 'message': message, 'level': 'debug'})
 
 
     def log_error(self, url: str, message: str, error: Exception):

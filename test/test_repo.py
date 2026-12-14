@@ -225,10 +225,21 @@ def test_my_request_non_ao3_url_does_not_retry_on_5xx(mock_repo):
 
 # region my_request — 429 handling
 
-def test_my_request_429_pauses_for_retry_after_header(mock_repo, monkeypatch):
-    sleep_calls = []
-    monkeypatch.setattr('ao3downloader.repo.sleep', lambda s: sleep_calls.append(s))
+@pytest.fixture
+def sleep_calls(mock_repo: Repository, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Durations of every sleep the repo asks for, in order. Depends on mock_repo so that
+    this patch is always applied after (and so replaces) mock_repo's no-op sleep."""
+    calls: list[float] = []
+    monkeypatch.setattr('ao3downloader.repo.sleep', calls.append)
+    return calls
 
+
+def _read_log(fileops) -> list[dict]:
+    with open(fileops.logfile, encoding='utf-8') as f:
+        return [json.loads(line) for line in f]
+
+
+def test_my_request_429_pauses_for_retry_after_header(mock_repo, sleep_calls):
     first = make_response(status_code=429, headers={'retry-after': '7'})
     second = make_response(status_code=200, text='ok')
     mock_repo.session.request.side_effect = [first, second]
@@ -239,51 +250,108 @@ def test_my_request_429_pauses_for_retry_after_header(mock_repo, monkeypatch):
     assert 7 in sleep_calls
 
 
-def test_my_request_429_defaults_to_300_when_header_missing(mock_repo, monkeypatch):
-    sleep_calls = []
-    monkeypatch.setattr('ao3downloader.repo.sleep', lambda s: sleep_calls.append(s))
-
-    first = make_response(status_code=429)  # no retry-after header
+@pytest.mark.parametrize('headers', [
+    None,
+    {'retry-after': 'soon'},
+    {'retry-after': '0'},
+    {'retry-after': '-5'},
+], ids=['missing', 'nonnumeric', 'zero', 'negative'])
+def test_my_request_429_backs_off_when_retry_after_unusable(mock_repo, sleep_calls, headers):
+    """Without a usable retry-after there is no requested pause to honor, so the request
+    is retried with backoff (starting from the first backoff step) instead."""
+    first = make_response(status_code=429, headers=headers)
     second = make_response(status_code=200)
     mock_repo.session.request.side_effect = [first, second]
 
-    mock_repo.my_request('GET', AO3_URL)
+    result = mock_repo.my_request('GET', AO3_URL)
 
-    assert 300 in sleep_calls
+    assert result is second
+    assert sleep_calls == [mock_repo.get_tmr_delay(0)]
 
 
-def test_my_request_429_defaults_to_300_when_header_nonnumeric(mock_repo, monkeypatch):
-    sleep_calls = []
-    monkeypatch.setattr('ao3downloader.repo.sleep', lambda s: sleep_calls.append(s))
-
-    first = make_response(status_code=429, headers={'retry-after': 'soon'})
-    second = make_response(status_code=200)
-    mock_repo.session.request.side_effect = [first, second]
+def test_my_request_429_backoff_grows_with_consecutive_429s(mock_repo, sleep_calls):
+    count = 5
+    responses = [make_response(status_code=429) for _ in range(count)] + [make_response(status_code=200)]
+    mock_repo.session.request.side_effect = responses
 
     mock_repo.my_request('GET', AO3_URL)
 
-    assert 300 in sleep_calls
+    assert sleep_calls == [mock_repo.get_tmr_delay(i) for i in range(count)]
+    assert sleep_calls[0] < sleep_calls[-1]
 
 
-def test_my_request_429_defaults_to_300_when_header_nonpositive(mock_repo, monkeypatch):
-    sleep_calls = []
-    monkeypatch.setattr('ao3downloader.repo.sleep', lambda s: sleep_calls.append(s))
-
-    first = make_response(status_code=429, headers={'retry-after': '0'})
-    second = make_response(status_code=200)
-    mock_repo.session.request.side_effect = [first, second]
+def test_my_request_429_backoff_message_reports_attempt_and_delay(mock_repo, capsys):
+    mock_repo.session.request.side_effect = [
+        make_response(status_code=429), make_response(status_code=429), make_response(status_code=200)]
 
     mock_repo.my_request('GET', AO3_URL)
 
-    assert 300 in sleep_calls
+    out = capsys.readouterr().out
+    assert strings.MESSAGE_TMR_BACKOFF.format(1, mock_repo.get_tmr_delay(0)) in out
+    assert strings.MESSAGE_TMR_BACKOFF.format(2, mock_repo.get_tmr_delay(1)) in out
 
 
-def test_my_request_429_with_cloudflare_body_takes_pause_path_not_retry(mock_repo, monkeypatch):
+def test_my_request_429_backoff_does_not_use_up_max_retries(mock_repo):
+    mock_repo.max_retries = 1
+    succeeding = make_response(status_code=200)
+    # if the 429s counted as retries, the 502 would exceed the limit and raise
+    mock_repo.session.request.side_effect = [
+        make_response(status_code=429), make_response(status_code=429), make_response(status_code=429),
+        make_response(status_code=502), succeeding]
+
+    result = mock_repo.my_request('GET', AO3_URL)
+
+    assert result is succeeding
+
+
+def test_my_request_429_backoff_is_separate_from_error_retry_backoff(mock_repo, sleep_calls):
+    # make the two delay curves differ, so the test still tells them apart while they share values
+    mock_repo.tmr_initial_delay = mock_repo.retry_initial_delay * 7
+    mock_repo.tmr_max_delay = mock_repo.retry_max_delay * 7
+    mock_repo.session.request.side_effect = [
+        make_response(status_code=502), make_response(status_code=502),
+        make_response(status_code=429), make_response(status_code=429),
+        make_response(status_code=200)]
+
+    mock_repo.my_request('GET', AO3_URL)
+
+    # the 429s use their own constants, and start from their own first step rather than continuing the 502s'
+    assert sleep_calls == [
+        mock_repo.get_delay(0), mock_repo.get_delay(1),
+        mock_repo.get_tmr_delay(0), mock_repo.get_tmr_delay(1)]
+    assert mock_repo.get_tmr_delay(0) != mock_repo.get_delay(0)
+
+
+@pytest.mark.parametrize('headers, expected_entries', [
+    ({'retry-after': '7'}, 3),  # pause, resume, success
+    (None, 2),  # backoff, success
+], ids=['retry-after pause', 'backoff'])
+def test_my_request_429_wait_is_debug_logged(mock_repo, fake_fileops, headers, expected_entries):
+    mock_repo.debug = True
+    mock_repo.session.request.side_effect = [
+        make_response(status_code=429, headers=headers), make_response(status_code=200)]
+
+    mock_repo.my_request('GET', AO3_URL)
+
+    entries = _read_log(fake_fileops)
+    assert len(entries) == expected_entries
+    assert all(entry['link'] == AO3_URL and entry['level'] == 'debug' for entry in entries)
+
+
+def test_my_request_429_wait_is_not_logged_without_debug(mock_repo, fake_fileops):
+    mock_repo.debug = False
+    mock_repo.session.request.side_effect = [
+        make_response(status_code=429), make_response(status_code=429, headers={'retry-after': '7'}),
+        make_response(status_code=200)]
+
+    mock_repo.my_request('GET', AO3_URL)
+
+    assert not os.path.exists(fake_fileops.logfile)
+
+
+def test_my_request_429_with_cloudflare_body_takes_pause_path_not_retry(mock_repo, sleep_calls):
     """A 429 response that also has a cloudflare-looking body should pause (via retry-after),
     not go down the cloudflare retry/raise branch. Verifies the ordering in my_request."""
-    sleep_calls = []
-    monkeypatch.setattr('ao3downloader.repo.sleep', lambda s: sleep_calls.append(s))
-
     first = make_response(
         server='cloudflare',
         status_code=429,
@@ -452,13 +520,17 @@ def test_get_delay_is_bounded_by_retry_max_delay(mock_repo, attempt):
     assert delay <= Repository.retry_max_delay
 
 
-def test_get_delay_grows_exponentially_until_cap(mock_repo):
-    delays = [mock_repo.get_delay(i) for i in range(20)]
+@pytest.mark.parametrize('get_delay, max_delay', [
+    (Repository.get_delay, Repository.retry_max_delay),
+    (Repository.get_tmr_delay, Repository.tmr_max_delay),
+], ids=['error retry', '429 backoff'])
+def test_get_delay_grows_exponentially_until_cap(mock_repo, get_delay, max_delay):
+    delays = [get_delay(mock_repo, i) for i in range(20)]
     # monotonic non-decreasing
     for earlier, later in zip(delays, delays[1:]):
         assert later >= earlier
-    # eventually clamped at retry_max_delay
-    assert delays[-1] == Repository.retry_max_delay
+    # eventually clamped at the maximum
+    assert delays[-1] == max_delay
 
 # endregion
 
