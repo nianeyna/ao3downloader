@@ -137,14 +137,13 @@ class Repository:
                 if pause_time <= 0:
                     tmr_delay = self.get_tmr_delay(tmr_attempt)
                     tmr_attempt += 1
-                    tmr_delay_message = strings.MESSAGE_TMR_BACKOFF.format(tmr_attempt, tmr_delay)
-                    self.log_debug(url, tmr_delay_message)
-                    print(tmr_delay_message)
+                    self.log_debug(url, strings.MESSAGE_TMR_RETRY.format(method, tmr_attempt, tmr_delay))
+                    announce = tmr_delay >= self.tmr_max_delay # only print once cap is reached
+                    if announce: print(self.pause_message(strings.MESSAGE_TMR_BACKOFF, tmr_delay))
                     sleep(tmr_delay)
+                    if announce: print(strings.MESSAGE_RESUMING)
                     continue
-                now = datetime.datetime.now()
-                later = now + datetime.timedelta(0, pause_time)
-                tmr_message = strings.MESSAGE_TMR.format(pause_time, now.strftime('%H:%M:%S'), later.strftime('%H:%M:%S'))
+                tmr_message = self.pause_message(strings.MESSAGE_TMR, pause_time)
                 self.log_debug(url, tmr_message)
                 print(tmr_message)
                 sleep(pause_time)
@@ -252,6 +251,14 @@ class Repository:
     @staticmethod
     def backoff(initial_delay: float, max_delay: float, attempt: int) -> float:
         return min(initial_delay * (2 ** attempt), max_delay)
+
+
+    @staticmethod
+    def pause_message(template: str, seconds: float) -> str:
+        """Fill in a message that reports a pause's length, start time and end time."""
+        now = datetime.datetime.now()
+        later = now + datetime.timedelta(seconds=seconds)
+        return template.format(seconds, now.strftime('%H:%M:%S'), later.strftime('%H:%M:%S'))
 
 
     def log_debug(self, url: str, message: str):

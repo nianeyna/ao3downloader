@@ -280,15 +280,40 @@ def test_my_request_429_backoff_grows_with_consecutive_429s(mock_repo, sleep_cal
     assert sleep_calls[0] < sleep_calls[-1]
 
 
-def test_my_request_429_backoff_message_reports_attempt_and_delay(mock_repo, capsys):
+def test_my_request_429_backoff_debug_log_reports_attempt_and_delay(mock_repo, fake_fileops):
+    mock_repo.debug = True
     mock_repo.session.request.side_effect = [
         make_response(status_code=429), make_response(status_code=429), make_response(status_code=200)]
 
     mock_repo.my_request('GET', AO3_URL)
 
+    messages = [entry['message'] for entry in _read_log(fake_fileops)]
+    assert messages[:2] == [
+        strings.MESSAGE_TMR_RETRY.format(1, mock_repo.get_tmr_delay(0)),
+        strings.MESSAGE_TMR_RETRY.format(2, mock_repo.get_tmr_delay(1))]
+
+
+@pytest.mark.parametrize('count, expected_announcements', [
+    (2, 0),
+    (3, 1),
+    (5, 3),
+], ids=['below max delay', 'reaches max delay', 'stays at max delay'])
+def test_my_request_429_backoff_is_only_announced_at_max_delay(mock_repo, capsys, count, expected_announcements):
+    """Short backoff waits are silent. Once the delay reaches its maximum, every wait is
+    announced to the user, followed by a resuming message when it ends."""
+    mock_repo.tmr_initial_delay = 1
+    mock_repo.tmr_max_delay = 4  # so the delays are 1, 2, 4, 4, 4...
+    responses = [make_response(status_code=429) for _ in range(count)] + [make_response(status_code=200)]
+    mock_repo.session.request.side_effect = responses
+
+    mock_repo.my_request('GET', AO3_URL)
+
     out = capsys.readouterr().out
-    assert strings.MESSAGE_TMR_BACKOFF.format(1, mock_repo.get_tmr_delay(0)) in out
-    assert strings.MESSAGE_TMR_BACKOFF.format(2, mock_repo.get_tmr_delay(1)) in out
+    # only the first line is compared because the rest of the announcement is timestamps
+    announcement = strings.MESSAGE_TMR_BACKOFF.splitlines()[0].format(mock_repo.tmr_max_delay)
+    assert out.count(announcement) == expected_announcements
+    assert out.count(strings.MESSAGE_RESUMING) == expected_announcements
+    assert (out == '') == (expected_announcements == 0)
 
 
 def test_my_request_429_backoff_does_not_use_up_max_retries(mock_repo):
