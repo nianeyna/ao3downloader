@@ -393,12 +393,14 @@ def test_try_download_from_blurb_no_timestamp_falls_back_to_work_page() -> None:
     repo.get_soup.assert_called_once_with(WORK_URL)
 
 
-def test_try_download_from_blurb_work_page_only_token_falls_back_to_work_page() -> None:
-    """Filename patterns using tokens that blurbs don't carry require the work page."""
+@pytest.mark.parametrize('token', strings.AO3_WORK_PAGE_ONLY_TOKENS)
+def test_try_download_from_blurb_work_page_only_token_falls_back_to_work_page(token: str) -> None:
+    """Filename patterns using tokens that blurbs can't reliably provide require the work page."""
     ao3, repo, fileops = make_ao3()
     repo.get_book.return_value = b'content'
+    pattern = f'{{worknum}} {{{token}}}'
     fileops.get_ini_value.side_effect = (
-        lambda key, fallback, raw=False: '{worknum} {published}' if key == strings.INI_NAME_PATTERN else fallback)
+        lambda key, fallback, raw=False: pattern if key == strings.INI_NAME_PATTERN else fallback)
 
     with try_download_patches():
         ao3.try_download(WORK_URL, {}, get_blurb_listing_soup())
@@ -407,38 +409,8 @@ def test_try_download_from_blurb_work_page_only_token_falls_back_to_work_page() 
     repo.get_soup.assert_called_once_with(WORK_URL)
 
 
-def test_try_download_from_blurb_updated_token_uses_blurb_date() -> None:
-    """The {updated} token is filled from the blurb datetime, converted to the
-    same format the work page produces."""
-    ao3, repo, fileops = make_ao3(filetypes=['EPUB'])
-    repo.get_book_response.return_value = make_download_response()
-    fileops.get_ini_value.side_effect = (
-        lambda key, fallback, raw=False: '{worknum} {updated}' if key == strings.INI_NAME_PATTERN else fallback)
-
-    ao3.try_download(WORK_URL, {}, get_blurb_listing_soup())
-
-    repo.get_soup.assert_not_called()
-    fileops.save_bytes.assert_called_once_with('123 2023-11-14.epub', b'book')
-
-
-def test_try_download_from_blurb_missing_datetime_falls_back_when_pattern_needs_updated() -> None:
-    """If the blurb datetime is missing (or unparseable), {updated} can't be
-    filled consistently with the work page, so the work page flow takes over."""
-    ao3, repo, fileops = make_ao3()
-    repo.get_book.return_value = b'content'
-    fileops.get_ini_value.side_effect = (
-        lambda key, fallback, raw=False: '{worknum} {updated}' if key == strings.INI_NAME_PATTERN else fallback)
-    listing_soup = get_blurb_listing_soup(BLURB_LISTING_HTML.replace('<p class="datetime">14 Nov 2023</p>', ''))
-
-    with try_download_patches():
-        ao3.try_download(WORK_URL, {}, listing_soup)
-
-    repo.get_book_response.assert_not_called()
-    repo.get_soup.assert_called_once_with(WORK_URL)
-
-
-def test_try_download_from_blurb_missing_datetime_ok_when_pattern_does_not_need_it() -> None:
-    """A missing blurb datetime only matters if the filename pattern uses {updated}."""
+def test_try_download_from_blurb_does_not_need_blurb_datetime() -> None:
+    """The date shown on a blurb isn't used for anything, so a blurb without one is still usable."""
     ao3, repo, _ = make_ao3(filetypes=['EPUB'])
     repo.get_book_response.return_value = make_download_response()
     listing_soup = get_blurb_listing_soup(BLURB_LISTING_HTML.replace('<p class="datetime">14 Nov 2023</p>', ''))

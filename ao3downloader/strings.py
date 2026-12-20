@@ -174,8 +174,10 @@ AO3_ID_SEARCH_SEPARATOR = ' OR '
 AO3_ID_SEARCH_BATCH_SIZE = 20
 AO3_ID_SEARCH_MAX_RETRIES = 3 # the search only saves requests, so it isn't worth a long wait
 
-# filename pattern tokens that cannot be derived from listing blurbs
-AO3_WORK_PAGE_ONLY_TOKENS = ['published']
+# filename pattern tokens that cannot be derived from listing blurbs.
+# updated is technically available, but is cached on ao3's end without
+# a timezone key so relying on it can cause inconsistent file naming
+AO3_WORK_PAGE_ONLY_TOKENS = ['published', 'updated']
 
 AO3_NO_CATEGORY = 'No category'
 AO3_PROCEED = 'Yes, Continue'

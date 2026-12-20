@@ -369,11 +369,6 @@ class Ao3:
         # recreate ao3's downloaded file name to use in the download link
         metadata = parse_soup.get_work_metadata_from_blurb(blurb, work_url)
 
-        # if the blurb datetime was missing or in an unexpected format, the updated
-        # date can't be guaranteed to match the work page - fall back rather than
-        # risk generating a different filename for the same work
-        if not metadata['updated'] and '{updated}' in pattern: return False
-
         ao3_name = parse_text.get_download_slug(metadata['title'], metadata['worknum'])
 
         # construct our own file name to use when saving the file locally

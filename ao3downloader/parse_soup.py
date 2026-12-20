@@ -377,7 +377,6 @@ def get_work_metadata_from_blurb(blurb: Tag, link: str) -> dict:
     metadata['words'] = get_text_or_empty(blurb, 'dd.words').replace(',', '').strip()
     metadata['chapters'] = get_current_chapters(blurb)
     metadata['language'] = get_text_or_empty(blurb, 'dd.language')
-    metadata['updated'] = parse_text.get_iso_date(get_text_or_empty(blurb, 'div.header p.datetime'))
     series_list = list(map(lambda x: get_series_from_span(x), blurb.select('ul[class="series"] li')))
     metadata['series_title'] = str.join(', ', list(map(lambda x: x[0], series_list)))
     metadata['series_index'] = str.join(', ', list(map(lambda x: x[1], series_list)))

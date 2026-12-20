@@ -551,15 +551,12 @@ def test_get_work_metadata_from_blurb_matches_work_page(fixture_soup, fixture):
 
 @pytest.mark.skipif(not os.path.exists(os.path.join(FIXTURES_DIR, 'incompleteWorkPage.html')),
                     reason='run dev/refresh_fixtures.py --only-new to download the incompleteWorkPage fixture')
-def test_get_work_metadata_from_blurb_matches_work_page_with_status_date(fixture_soup):
-    # complements the test above, which covers a '1/1' work whose work page has no
-    # status date: 218676 is a chaptered wip, so this proves that a real status date
-    # equals the reformatted blurb datetime across the two metadata sources
+def test_get_work_metadata_from_blurb_matches_work_page_for_incomplete_work(fixture_soup):
+    # complements the test above, which covers a complete '1/1' work: 218676 is a chaptered wip
     link = 'https://archiveofourown.org/works/218676'
     work_metadata = parse_soup.get_work_metadata_from_work(fixture_soup('incompleteWorkPage'), link)
     blurb_metadata = _blurb_metadata(fixture_soup, 'bookmarks', '218676')
 
-    assert work_metadata['updated'] != work_metadata['published']
     assert blurb_metadata == {key: work_metadata[key] for key in blurb_metadata}
 
 
@@ -585,14 +582,6 @@ def test_get_work_metadata_from_blurb_multiple_series(fixture_soup):
 
     assert result['series_title'] == 'MXTX - Retellings, No Paths Are Bound + Extras'
     assert result['series_index'] == '1, 1'
-
-
-def test_get_work_metadata_from_blurb_updated_is_in_work_page_format(fixture_soup):
-    # multichapter work whose blurb datetime is a real last-updated date;
-    # the raw blurb text is '08 Sep 2022'
-    result = _blurb_metadata(fixture_soup, 'bookmarks', '34816549')
-
-    assert result['updated'] == '2022-09-08'
 
 
 def test_constructed_download_link_matches_work_page_link(fixture_soup):

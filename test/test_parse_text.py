@@ -409,39 +409,6 @@ def test_get_current_chapters_handles_index_0():
 # endregion
 
 
-# region get_iso_date
-
-@pytest.mark.parametrize('text, expected', [
-    ('09 Jun 2025', '2025-06-09'),
-    ('9 Jun 2025', '2025-06-09'),
-    ('31 Dec 1999', '1999-12-31'),
-    ('  09 Jun\n2025  ', '2025-06-09'),
-], ids=['zero-padded day', 'single-digit day', 'end of year', 'extra whitespace'])
-def test_get_iso_date_converts_blurb_dates(text: str, expected: str):
-    assert parse_text.get_iso_date(text) == expected
-
-
-@pytest.mark.parametrize('month', range(1, 13))
-def test_get_iso_date_handles_every_month(month: int):
-    # strftime produces the same english month abbreviations ao3 uses
-    date = datetime.date(2020, month, 15)
-    assert parse_text.get_iso_date(date.strftime('%d %b %Y')) == date.strftime('%Y-%m-%d')
-
-
-@pytest.mark.parametrize('text', [
-    '',
-    '09 Foo 2025',
-    'Jun 2025',
-    '09 Jun 25',
-    '2025-06-09',
-    '3 days ago',
-], ids=['empty', 'unknown month', 'missing day', 'two-digit year', 'already iso', 'relative date'])
-def test_get_iso_date_returns_empty_for_unexpected_formats(text: str):
-    assert parse_text.get_iso_date(text) == ''
-
-# endregion
-
-
 # region reading history
 
 # reproduces the whitespace of the real viewed heading element

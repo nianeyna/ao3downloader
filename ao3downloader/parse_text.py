@@ -266,28 +266,6 @@ def get_current_chapters(text: str, index: int) -> str:
     return currentchap
 
 
-# ao3 always renders display dates with english month abbreviations,
-# so it is safe to hardcode them here (using strptime with %b instead
-# would give different results depending on the user's system locale)
-MONTH_ABBREVIATIONS = {
-    'Jan': '01', 'Feb': '02', 'Mar': '03', 'Apr': '04', 'May': '05', 'Jun': '06',
-    'Jul': '07', 'Aug': '08', 'Sep': '09', 'Oct': '10', 'Nov': '11', 'Dec': '12'}
-
-
-def get_iso_date(text: str) -> str:
-    """
-    converts a date in the display format used on ao3 listing blurbs ('09 Jun 2025')
-    to the format used in the stats section of ao3 work pages ('2025-06-09').
-    returns an empty string if the input is not in the expected format.
-    """
-
-    match = re.fullmatch(r'(\d{1,2}) (\w{3}) (\d{4})', ' '.join(text.split()))
-    if not match: return ''
-    month = MONTH_ABBREVIATIONS.get(match.group(2))
-    if not month: return ''
-    return f'{match.group(3)}-{month}-{match.group(1).zfill(2)}'
-
-
 def get_last_visited(text: str) -> str:
     """
     extracts the date from 'Last visited: 10 Jul 2026' text found on ao3 reading history pages.

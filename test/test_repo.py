@@ -289,8 +289,8 @@ def test_my_request_429_backoff_debug_log_reports_attempt_and_delay(mock_repo, f
 
     messages = [entry['message'] for entry in _read_log(fake_fileops)]
     assert messages[:2] == [
-        strings.MESSAGE_TMR_RETRY.format(1, mock_repo.get_tmr_delay(0)),
-        strings.MESSAGE_TMR_RETRY.format(2, mock_repo.get_tmr_delay(1))]
+        strings.MESSAGE_TMR_RETRY.format('GET', 1, mock_repo.get_tmr_delay(0)),
+        strings.MESSAGE_TMR_RETRY.format('GET', 2, mock_repo.get_tmr_delay(1))]
 
 
 @pytest.mark.parametrize('count, expected_announcements', [
