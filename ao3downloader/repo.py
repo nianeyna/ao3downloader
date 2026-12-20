@@ -3,7 +3,7 @@
 import datetime
 import traceback
 import xml.etree.ElementTree as ET
-from time import sleep
+from time import monotonic, sleep
 
 import requests
 from bs4 import BeautifulSoup
@@ -54,10 +54,10 @@ class Repository:
         return xml
 
 
-    def get_soup(self, url: str, max_retries: int | None = None) -> BeautifulSoup:
+    def get_soup(self, url: str, max_seconds: float | None = None) -> BeautifulSoup:
         """Get BeautifulSoup object from a url."""
 
-        html = self.my_request('GET', url, max_retries=max_retries).text
+        html = self.my_request('GET', url, max_seconds=max_seconds).text
         soup = BeautifulSoup(html, 'html.parser')
         return soup
 
@@ -79,11 +79,14 @@ class Repository:
             method: str,
             url: str,
             data: dict[str, str] | None = None,
-            max_retries: int | None = None) -> requests.Response:
-        """Get response from a url."""
+            max_seconds: float | None = None) -> requests.Response:
+        """Get response from a url. If max_seconds is given, no retry (or pause requested by ao3)
+        is started that would end after that much time has passed since the first attempt."""
 
-        # zero means unlimited, so a configured limit only wins if it is the stricter of the two
-        if max_retries is None or 0 < self.max_retries < max_retries: max_retries = self.max_retries
+        deadline = None if max_seconds is None else monotonic() + max_seconds
+
+        def out_of_time(delay: float) -> bool:
+            return deadline is not None and monotonic() + delay > deadline
 
         # normalize http -> https for ao3 links. older downloaded works may contain http
         # links in their embedded metadata, and the resulting redirect trips cloudflare.
@@ -95,8 +98,11 @@ class Repository:
         tmr_attempt = 0
 
         while True:
-            should_retry = strings.AO3_DOMAIN in url.lower() and (max_retries == 0 or attempt < max_retries)
             retry_delay = self.get_delay(attempt)
+            should_retry = (
+                strings.AO3_DOMAIN in url.lower()
+                and (self.max_retries == 0 or attempt < self.max_retries)
+                and not out_of_time(retry_delay))
 
             try:
                 try:
@@ -134,8 +140,13 @@ class Repository:
                     pause_time = int(response.headers['retry-after'])
                 except:
                     pause_time = 0
+                waiting = pause_time if pause_time > 0 else self.get_tmr_delay(tmr_attempt)
+                if out_of_time(waiting):
+                    error = exceptions.OutOfTimeException(strings.ERROR_OUT_OF_TIME.format(max_seconds))
+                    self.log_error(url, strings.ERROR_HTTP_REQUEST, error)
+                    raise error
                 if pause_time <= 0:
-                    tmr_delay = self.get_tmr_delay(tmr_attempt)
+                    tmr_delay = waiting
                     tmr_attempt += 1
                     self.log_debug(url, strings.MESSAGE_TMR_RETRY.format(method, tmr_attempt, tmr_delay))
                     announce = tmr_delay >= self.tmr_max_delay # only print once cap is reached

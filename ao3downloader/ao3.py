@@ -164,7 +164,8 @@ class Ao3:
                 if total_pages is None:
                     total_pages = parse_soup.get_total_pages(thesoup)
                 urls = parse_soup.get_work_and_series_urls(thesoup, include_series)
-                listings = self.page_listings(thesoup, urls, links_list, metadata)
+                blurbless = parse_soup.get_work_urls_without_blurbs(thesoup, urls) if metadata else []
+                listings = self.metadata_listings(blurbless, links_list)
                 for url in urls:
                     listing = listings.get(url)
                     self.get_work_links_recursive(links_list, url, visited_series, metadata, thesoup if listing is None else listing)
@@ -203,7 +204,7 @@ class Ao3:
                 if total_pages is None:
                     total_pages = parse_soup.get_total_pages(thesoup)
                 urls = parse_soup.get_work_and_series_urls(thesoup, include_series)
-                listings = self.page_listings(thesoup, urls, visited, self.can_download_from_blurb())
+                listings = self.download_listings(parse_soup.get_work_urls_without_blurbs(thesoup, urls), visited)
                 for url in urls:
                     listing = listings.get(url)
                     self.download_recursive(url, log, visited, thesoup if listing is None else listing)
@@ -403,9 +404,10 @@ class Ao3:
 
 
     def work_listings(self, links: Iterable[str], skip: Collection[str] = ()) -> WorkListings:
-        """Prepare a synthetic work listing generator from the given work links."""
+        """Prepare a synthetic work listing generator from the given work links, for callers
+        that can fall back to the work pages for any works that don't get a listing."""
 
-        return WorkListings(self.get_id_search_soup, links, skip)
+        return WorkListings(self.get_optional_id_search_soup, links, skip)
 
 
     def download_listings(self, links: Iterable[str], skip: Collection[str] = ()) -> WorkListings:
@@ -415,33 +417,51 @@ class Ao3:
         return self.work_listings(links if self.can_download_from_blurb() else [], skip)
 
 
-    def page_listings(self, page_soup: BeautifulSoup, urls: list[str], skip: Collection[str], wanted: bool) -> WorkListings:
-        """Prepare a synthetic work listing generator for work links on the given page that do not already have blurbs."""
+    def metadata_listings(self, links: Iterable[str], skip: Collection[str] = ()) -> WorkListings:
+        """Prepare a synthetic work listing generator from the given work links, for callers
+        that have no other way of getting the information in the blurbs."""
 
-        missing = parse_soup.get_work_urls_without_blurbs(page_soup, urls) if wanted and self.id_search else []
-        return self.work_listings(missing, skip)
+        return WorkListings(self.get_id_search_soup, links, skip)
 
 
-    def get_id_search_soup(self, worknums: list[str]) -> BeautifulSoup | None:
+    def get_optional_id_search_soup(self, worknums: list[str]) -> BeautifulSoup | None:
+        """Get a listing page for a set of works that could be looked up individually instead. The search
+        is then only worth as much time (and as many requests) as looking them up individually would cost."""
+
+        if len(worknums) < strings.AO3_ID_SEARCH_MIN_BATCH_SIZE: return None
+        return self.get_id_search_soup(worknums, len(worknums) * strings.AO3_ID_SEARCH_SECONDS_PER_WORK)
+
+
+    def get_id_search_soup(self, worknums: list[str], max_seconds: float | None = None) -> BeautifulSoup | None:
         """Get a listing page for a set of works by searching for their work numbers. Works that
         aren't visible in search (e.g. deleted or locked) will not have a blurb on the page.
-        Returns None if looking works up this way is turned off or has stopped working."""
+        Returns None if no listing page could be found."""
 
         if not self.id_search: return None
 
         link = parse_text.get_id_search_url(worknums)
 
         try:
-            soup = self.repo.get_soup(link, strings.AO3_ID_SEARCH_MAX_RETRIES)
+            soup = self.repo.get_soup(link, max_seconds)
             if not parse_soup.is_work_search_results(soup):
                 raise exceptions.IdSearchException(strings.ERROR_ID_SEARCH_PAGE)
             return soup
-        except Exception as e:
+        except exceptions.IdSearchException as e:
+            # ao3 answered, but not with search results; turn off id search for the rest of the run
             self.id_search = False
-            self.fileops.write_log({
-                'link': link, 'message': strings.INFO_ID_SEARCH_FAILED,
-                'error': str(e), 'stacktrace': traceback.format_exc()})
-            return None
+            self.report_id_search_failure(link, strings.INFO_ID_SEARCH_FAILED, e)
+        except Exception as e:
+            # ao3 may just be overloaded right now; skip id search only for this batch
+            self.report_id_search_failure(link, strings.INFO_ID_SEARCH_SKIPPED.format(len(worknums)), e)
+
+        return None
+
+
+    def report_id_search_failure(self, link: str, message: str, error: Exception) -> None:
+        print(message)
+        self.fileops.write_log({
+            'link': link, 'message': message, 'error': str(error),
+            'stacktrace': ''.join(traceback.TracebackException.from_exception(error).format())})
 
 
     def is_download_response(self, response: requests.Response, filetype: str) -> bool:

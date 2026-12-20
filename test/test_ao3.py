@@ -1142,33 +1142,63 @@ def test_work_listings_turned_off_makes_no_requests() -> None:
     repo.get_soup.assert_not_called()
 
 
-def test_work_listings_stops_searching_after_a_failure() -> None:
-    """A failed search is logged once and everything afterwards behaves as if there is no listing."""
+def test_work_listings_failed_search_only_affects_its_own_batch(capsys: pytest.CaptureFixture[str]) -> None:
+    """A search that fails because ao3 is struggling says nothing about whether the next one will."""
     ao3, repo, fileops = make_ao3(id_search=True)
-    repo.get_soup.side_effect = exceptions.CloudflareException('blocked')
-    worknums = list(range(1, strings.AO3_ID_SEARCH_BATCH_SIZE * 2 + 1))
+    size = strings.AO3_ID_SEARCH_BATCH_SIZE
+    soup = get_search_soup()
+    repo.get_soup.side_effect = [exceptions.OutOfTimeException('too slow'), soup]
+    worknums = list(range(1, size * 2 + 1))
 
     listings = ao3.work_listings([work_link(x) for x in worknums])
     results = [listings.get(work_link(x)) for x in worknums]
 
-    assert results == [None] * len(worknums)
-    assert repo.get_soup.call_count == 1
+    assert results == [None] * size + [soup] * size
     fileops.write_log.assert_called_once()
     log = fileops.write_log.call_args[0][0]
-    assert log['message'] == strings.INFO_ID_SEARCH_FAILED
-    assert log['error'] == 'blocked'
+    assert log['message'] == strings.INFO_ID_SEARCH_SKIPPED.format(size)
+    assert log['error'] == 'too slow'
     # only downloads are marked as successful or not - other parts of the script use that to pick out works
     assert 'success' not in log
+    assert log['message'] in capsys.readouterr().out
 
 
-def test_work_listings_gives_up_quickly_when_search_is_unavailable() -> None:
-    """The search is optional, so it isn't given the full retry allowance."""
+@pytest.mark.parametrize('count', [2, strings.AO3_ID_SEARCH_BATCH_SIZE])
+def test_work_listings_search_is_allowed_more_time_for_more_works(count: int) -> None:
+    """The search replaces one work page request per work, so that is what it is worth waiting for."""
+    ao3, repo, _ = make_ao3(id_search=True)
+    repo.get_soup.return_value = get_search_soup()
+    worknums = list(range(1, count + 1))
+
+    ao3.work_listings([work_link(x) for x in worknums]).get(work_link(1))
+
+    repo.get_soup.assert_called_once_with(
+        parse_text.get_id_search_url([str(x) for x in worknums]), count * strings.AO3_ID_SEARCH_SECONDS_PER_WORK)
+
+
+def test_work_listings_single_work_is_not_looked_up() -> None:
+    """Searching for one work costs a request, which is all that getting its work page would cost."""
+    ao3, repo, _ = make_ao3(id_search=True)
+    size = strings.AO3_ID_SEARCH_BATCH_SIZE
+    repo.get_soup.return_value = get_search_soup()
+    worknums = list(range(1, size + 2))  # one full batch, and one work left over
+
+    listings = ao3.work_listings([work_link(x) for x in worknums])
+    results = [listings.get(work_link(x)) for x in worknums]
+
+    assert get_searched_worknums(repo) == [worknums[:size]]
+    assert results == [repo.get_soup.return_value] * size + [None]
+
+
+def test_metadata_listings_lookup_is_not_limited() -> None:
+    """With no other source for the blurb, even one work is looked up, with the normal retry rules."""
     ao3, repo, _ = make_ao3(id_search=True)
     repo.get_soup.return_value = get_search_soup()
 
-    ao3.work_listings([work_link(1)]).get(work_link(1))
+    result = ao3.metadata_listings([work_link(1)]).get(work_link(1))
 
-    repo.get_soup.assert_called_once_with(parse_text.get_id_search_url(['1']), strings.AO3_ID_SEARCH_MAX_RETRIES)
+    assert result is repo.get_soup.return_value
+    repo.get_soup.assert_called_once_with(parse_text.get_id_search_url(['1']), None)
 
 
 @pytest.mark.parametrize('page_html', [
@@ -1199,17 +1229,19 @@ def test_download_listings_looks_nothing_up_when_work_page_is_required(ao3_kwarg
     ao3, repo, _ = make_ao3(id_search=True, **ao3_kwargs)
     repo.get_soup.return_value = get_search_soup()
 
-    assert ao3.download_listings([work_link(1)]).get(work_link(1)) is None
+    links = [work_link(1), work_link(2)]
+
+    assert ao3.download_listings(links).get(work_link(1)) is None
     repo.get_soup.assert_not_called()
     # the blurbs are still useful for other things
-    assert ao3.work_listings([work_link(1)]).get(work_link(1)) is repo.get_soup.return_value
+    assert ao3.work_listings(links).get(work_link(1)) is repo.get_soup.return_value
 
 
 def test_download_listings_looks_works_up_when_blurbs_can_be_downloaded_from() -> None:
     ao3, repo, _ = make_ao3(id_search=True)
     repo.get_soup.return_value = get_search_soup()
 
-    assert ao3.download_listings([work_link(1)]).get(work_link(1)) is repo.get_soup.return_value
+    assert ao3.download_listings([work_link(1), work_link(2)]).get(work_link(1)) is repo.get_soup.return_value
 
 # endregion
 
@@ -1255,12 +1287,13 @@ def test_download_recursive_blurbless_page_downloads_from_looked_up_blurbs() -> 
 
 def test_download_recursive_blurbless_page_skips_visited_works() -> None:
     ao3, repo, _ = make_ao3(id_search=True)
-    serve_pages(repo, BLURBLESS_PAGE_HTML)
+    third_work = '<dt><a href="/works/789">Third Work</a></dt></dl>'
+    serve_pages(repo, BLURBLESS_PAGE_HTML.replace('</dl>', third_work))
 
     with patch.object(Ao3, 'download_work'):
         ao3.download_recursive(SUBSCRIPTIONS_URL, {}, [OTHER_WORK_URL])
 
-    assert get_searched_worknums(repo) == [[123]]
+    assert get_searched_worknums(repo) == [[123, 789]]
 
 
 def test_download_recursive_page_with_blurbs_is_not_looked_up() -> None:

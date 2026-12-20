@@ -55,3 +55,7 @@ class SeriesLinkException(Ao3DownloaderException):
 
 class IdSearchException(Ao3DownloaderException):
     pass
+
+
+class OutOfTimeException(Ao3DownloaderException):
+    pass

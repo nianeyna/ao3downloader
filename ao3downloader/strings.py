@@ -136,6 +136,7 @@ INFO_NO_WORKS_ON_PAGE = 'ending scrape because no work or series urls were found
 INFO_PAGE_LIMIT_REACHED = 'ending scrape because page limit was reached'
 INFO_CONSTRUCTED_LINK_REJECTED = 'constructed download link was rejected; falling back to work page'
 INFO_ID_SEARCH_FAILED = 'could not look up works by id; works will be looked up individually for the rest of this run'
+INFO_ID_SEARCH_SKIPPED = 'could not look up the next {} works by id; they will be looked up individually'
 
 MESSAGE_TMR = 'ao3 has requested a {} second break\npaused at: {}\nresuming at: {}'
 MESSAGE_TMR_BACKOFF = 'ao3 is not accepting requests right now. waiting {} seconds before trying again\npaused at: {}\nresuming at: {}'
@@ -172,7 +173,10 @@ AO3_ID_SEARCH_PARAM = 'work_search[query]'
 AO3_ID_SEARCH_QUERY = 'id:({})'
 AO3_ID_SEARCH_SEPARATOR = ' OR '
 AO3_ID_SEARCH_BATCH_SIZE = 20
-AO3_ID_SEARCH_MAX_RETRIES = 3 # the search only saves requests, so it isn't worth a long wait
+# one search replaces one work page request per work, so it is only worth waiting about as long as
+# those requests would have taken. 30 seconds estimates what a work page costs (retries included)
+AO3_ID_SEARCH_SECONDS_PER_WORK = 30
+AO3_ID_SEARCH_MIN_BATCH_SIZE = 2 # searching for one work saves big fat zero over requesting its work page
 
 # filename pattern tokens that cannot be derived from listing blurbs.
 # updated is technically available, but is cached on ao3's end without
@@ -211,6 +215,7 @@ ERROR_LINKS_LIST = 'Error encountered while getting links list. List may not be 
 ERROR_HTTP_REQUEST = 'Unrecoverable error encountered while making web request'
 ERROR_INVALID_STATUS_CODE = 'Request failed with status code {}'
 ERROR_TIMEOUT = 'Request exceeded the timeout limit of {} seconds'
+ERROR_OUT_OF_TIME = 'Gave up waiting for ao3 after the {} seconds allowed for this request'
 ERROR_CLOUDFLARE = 'Cloudflare challenge or error page detected'
 ERROR_MARK_READ = 'Problem marking work as read'
 ERROR_MARK_READ_SKIP = 'Skipping marking work as read; could not find form input'

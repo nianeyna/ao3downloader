@@ -186,19 +186,58 @@ def test_my_request_exhausts_max_retries_and_raises_invalid_status(mock_repo):
     assert mock_repo.session.request.call_count == 3
 
 
-@pytest.mark.parametrize('configured, requested, expected_calls', [
-    (30, 2, 3),
-    (0, 2, 3),
-    (1, 2, 2),
-], ids=['lower than configured', 'configured is unlimited', 'configured is stricter'])
-def test_my_request_caller_can_lower_max_retries(mock_repo, configured, requested, expected_calls):
-    mock_repo.max_retries = configured
+@pytest.fixture
+def clock(monkeypatch) -> list[float]:
+    """Makes time pass only while the repository sleeps. Holds the current time in its one element."""
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    monkeypatch.setattr('ao3downloader.repo.sleep', sleep)
+    monkeypatch.setattr('ao3downloader.repo.monotonic', lambda: now[0])
+    return now
+
+
+def test_my_request_max_seconds_stops_retrying_when_time_runs_out(mock_repo, clock):
+    mock_repo.max_retries = 0  # unlimited, so only the time limit can end this
+    mock_repo.retry_initial_delay = 1  # so the delays are 1, 2, 4, 8...
     mock_repo.session.request.return_value = make_response(status_code=502)
 
     with pytest.raises(exceptions.InvalidStatusCodeException):
-        mock_repo.my_request('GET', AO3_URL, max_retries=requested)
+        mock_repo.my_request('GET', AO3_URL, max_seconds=10)
 
-    assert mock_repo.session.request.call_count == expected_calls
+    # retries after 1, 2 and 4 seconds end at 7 seconds. the next one would end at 15
+    assert mock_repo.session.request.call_count == 4
+    assert clock[0] == 7
+
+
+def test_my_request_max_seconds_stops_waiting_out_429s(mock_repo, clock):
+    mock_repo.session.request.return_value = make_response(status_code=429)
+
+    with pytest.raises(exceptions.OutOfTimeException):
+        mock_repo.my_request('GET', AO3_URL, max_seconds=10)
+
+    # waits of 2 and 4 seconds end at 6 seconds. the next one would end at 14
+    assert mock_repo.session.request.call_count == 3
+    assert clock[0] == 6
+
+
+def test_my_request_max_seconds_does_not_start_a_requested_pause_it_cannot_finish(mock_repo, clock):
+    mock_repo.session.request.return_value = make_response(status_code=429, headers={'retry-after': '300'})
+
+    with pytest.raises(exceptions.OutOfTimeException):
+        mock_repo.my_request('GET', AO3_URL, max_seconds=60)
+
+    assert mock_repo.session.request.call_count == 1
+    assert clock[0] == 0
+
+
+def test_my_request_max_seconds_does_not_matter_when_the_request_succeeds_in_time(mock_repo, clock):
+    ok = make_response(status_code=200)
+    mock_repo.session.request.side_effect = [make_response(status_code=429), make_response(status_code=502), ok]
+
+    assert mock_repo.my_request('GET', AO3_URL, max_seconds=60) is ok
 
 
 def test_my_request_unlimited_retries_when_max_retries_zero(mock_repo):
