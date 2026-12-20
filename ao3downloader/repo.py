@@ -97,12 +97,14 @@ class Repository:
         timeouts = 0
         tmr_attempt = 0
 
-        while True:
-            retry_delay = self.get_delay(attempt)
-            should_retry = (
+        def should_retry() -> bool:
+            return (
                 strings.AO3_DOMAIN in url.lower()
                 and (self.max_retries == 0 or attempt < self.max_retries)
-                and not out_of_time(retry_delay))
+                and not out_of_time(self.get_delay(attempt)))
+
+        while True:
+            retry_delay = self.get_delay(attempt)
 
             try:
                 try:
@@ -117,7 +119,7 @@ class Repository:
                 else:
                     timeouts = 0
                 timeout_capped = self.max_timeouts != 0 and timeouts >= self.max_timeouts
-                if should_retry and not timeout_capped:
+                if should_retry() and not timeout_capped:
                     attempt += 1
                     self.log_error(url, strings.MESSAGE_RETRY.format(method, attempt, retry_delay), e)
                     sleep(retry_delay)
@@ -129,7 +131,7 @@ class Repository:
             timeouts = 0
 
             if response.status_code in self.retry_statuses:
-                if self.retry_or_raise(should_retry, attempt, method, url, retry_delay,
+                if self.retry_or_raise(should_retry(), attempt, method, url, retry_delay,
                         str(response.status_code),
                         exceptions.InvalidStatusCodeException(strings.ERROR_INVALID_STATUS_CODE.format(response.status_code))):
                     attempt += 1
@@ -165,7 +167,7 @@ class Repository:
             # this check follows the retry-after check because a cloudflare response that is also 
             # a 429 can happen, and should be handled with pause logic rather than retry logic
             if self.is_cloudflare_response(response):
-                if self.retry_or_raise(should_retry, attempt, method, url, retry_delay,
+                if self.retry_or_raise(should_retry(), attempt, method, url, retry_delay,
                         strings.ERROR_CLOUDFLARE,
                         exceptions.CloudflareException(strings.ERROR_CLOUDFLARE)):
                     attempt += 1

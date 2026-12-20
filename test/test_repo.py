@@ -212,6 +212,22 @@ def test_my_request_max_seconds_stops_retrying_when_time_runs_out(mock_repo, clo
     assert clock[0] == 7
 
 
+def test_my_request_max_seconds_counts_the_time_each_attempt_takes(mock_repo, clock):
+    mock_repo.max_retries = 0
+
+    def slow_failure(*args, **kwargs):
+        clock[0] += 40
+        return make_response(status_code=502)
+
+    mock_repo.session.request.side_effect = slow_failure
+
+    with pytest.raises(exceptions.InvalidStatusCodeException):
+        mock_repo.my_request('GET', AO3_URL, max_seconds=100)
+
+    # the third attempt finishes after the limit (at about 120 seconds), so there is no fourth
+    assert mock_repo.session.request.call_count == 3
+
+
 def test_my_request_max_seconds_stops_waiting_out_429s(mock_repo, clock):
     mock_repo.session.request.return_value = make_response(status_code=429)
 
