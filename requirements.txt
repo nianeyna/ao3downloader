@@ -1,0 +1,7 @@
+beautifulsoup4>=4.13.4
+curl_cffi>=0.13,<0.14
+lxml>=5
+mobi>=0.3.3
+pypdf>=6.14.2
+requests>=2.32.5
+tqdm>=4.67.1

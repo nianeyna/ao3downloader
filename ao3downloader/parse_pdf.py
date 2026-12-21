@@ -1,3 +1,4 @@
+from __future__ import annotations
 from pypdf import PageObject
 
 from ao3downloader import exceptions, strings

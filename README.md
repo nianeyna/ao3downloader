@@ -1,9 +1,28 @@
 > This is a modified fork of [nianeyna/AO3Downloader](https://github.com/nianeyna/AO3Downloader), licensed under GPL-3.0.
 >
-> **Changes made in this fork:（还没改）**
-> - [例如：默认下载格式改为 EPUB，自动跳过 series 询问]
-> - [例如：优化了文件名格式，方便导入微信读书]
-> - [例如：调整了默认请求间隔，减少 300s 冷却触发]
+> **本地 Fork 修改说明（2026-12-21）**
+> - 支持 Python 3.9，延迟求值类型注解，修复默认配置资源加载、源码运行时版本查询和 Windows 清屏。新增 requirements.txt，同步包依赖和 uv.lock。
+> - HTTP 请求统一使用 curl_cffi 的 Chrome 会话，移除旧 User-Agent，修正表单提交。可通过环境变量提供本人的 AO3 Cookie。Cloudflare 验证页最多重试三次，仍可能需要人工验证。
+> - 同一会话连续访问 AO3 时随机等待 4–8 秒，ExtraWaitTime 仍额外生效。遇到 429 按 Retry-After 秒数暂停，缺失或无效时等待 300 秒。
+> - 增加 EPUB 容器和 mimetype 检查、作者与 fandom 分页去重测试及在线检查脚本。保留上游版权声明和 GPL-3.0 许可，见 [LICENSE](LICENSE)。
+
+### 从源码运行
+
+在项目根目录使用 Python 3.9–3.12 执行 `python -m pip install -r requirements.txt`，然后执行 `python -m ao3downloader.main`。首次启动会从包内模板生成根目录 settings.ini。
+
+运行 `python check_ao3.py` 可遍历 [jiuxiao 的筛选列表](https://archiveofourown.org/users/jiuxiao/pseuds/jiuxiao/works?fandom_id=23172234)，统计去重作品数并在内存中检查第一篇 EPUB。批量下载时选 `a`，格式输入 `EPUB` 并用 `y` 确认，系列扩展选 `n`，粘贴完整链接，页数留空。使用已有会话时，账号密码登录选 `n`。
+
+如需验证，请先在自己的浏览器中打开该链接并完成验证。可选环境变量 `AO3_CF_CLEARANCE` 对应 `cf_clearance`，`AO3_OTWARCHIVE_SESSION` 对应 `_otwarchive_session`。仅设置需要的 Cookie 值，不含名称。只用于 AO3 域的 HTTPS 请求。请勿分享或提交这些值。Cookie 可能过期或与浏览器环境绑定，无法保证通过验证。
+
+PowerShell 可用下列方式临时输入，按需省略其中一行。
+
+```powershell
+$env:AO3_CF_CLEARANCE = [Net.NetworkCredential]::new('', (Read-Host 'cf_clearance' -AsSecureString)).Password
+$env:AO3_OTWARCHIVE_SESSION = [Net.NetworkCredential]::new('', (Read-Host '_otwarchive_session' -AsSecureString)).Password
+python check_ao3.py
+python -m ao3downloader.main
+Remove-Item Env:AO3_CF_CLEARANCE, Env:AO3_OTWARCHIVE_SESSION -ErrorAction SilentlyContinue
+```
 
 ## What is this?
 

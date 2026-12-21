@@ -1,3 +1,4 @@
+from __future__ import annotations
 import os
 import shutil
 import xml.etree.ElementTree as ET

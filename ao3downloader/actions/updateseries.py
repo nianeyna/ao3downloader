@@ -1,3 +1,4 @@
+from __future__ import annotations
 import traceback
 
 from ao3downloader import parse_text, strings, update

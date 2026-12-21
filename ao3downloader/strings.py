@@ -1,3 +1,4 @@
+from __future__ import annotations
 # region file ops
 
 # based on https://docs.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions
@@ -192,7 +193,7 @@ ERROR_LINKS_LIST = 'Error encountered while getting links list. List may not be 
 ERROR_HTTP_REQUEST = 'Unrecoverable error encountered while making web request'
 ERROR_INVALID_STATUS_CODE = 'Request failed with status code {}'
 ERROR_TIMEOUT = 'Request exceeded the timeout limit of {} seconds'
-ERROR_CLOUDFLARE = 'Cloudflare challenge or error page detected'
+ERROR_CLOUDFLARE = 'Cloudflare challenge or error page detected. Verify in your browser and see README for optional AO3 cookies.'
 ERROR_MARK_READ = 'Problem marking work as read'
 ERROR_MARK_READ_SKIP = 'Skipping marking work as read; could not find form input'
 ERROR_PDF_PARSE = 'Problem parsing pdf; skipping update check'

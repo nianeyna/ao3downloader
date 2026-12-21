@@ -5,7 +5,7 @@ description = "Utility for downloading fanfiction in bulk from the Archive of Ou
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
-requires-python = ">=3.10,<3.13"
+requires-python = ">=3.9,<3.13"
 authors = [
     { name = "nianeyna", email = "nianeyna@gmail.com" }
 ]
@@ -19,6 +19,8 @@ keywords = [
 ]
 dependencies = [
     "beautifulsoup4>=4.13.4",
+    "curl_cffi>=0.13,<0.14",
+    "lxml>=5",
     "mobi>=0.3.3",
     "pypdf>=6.14.2",
     "requests>=2.32.5",
@@ -26,7 +28,7 @@ dependencies = [
 ]
 
 [project.scripts]
-ao3downloader = "ao3downloader:main.ao3downloader"
+ao3downloader = "ao3downloader.main:ao3downloader"
 
 [project.urls]
 Homepage = "https://nianeyna.dev/ao3downloader"

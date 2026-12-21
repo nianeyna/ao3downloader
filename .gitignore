@@ -10,3 +10,10 @@ cov.xml
 /data.json
 /settings.ini
 /ignorelist.txt
+
+venv/
+.env
+.env.*
+.testdeps/
+.test-results.txt
+/settings-v*.ini

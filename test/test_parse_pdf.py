@@ -1,3 +1,4 @@
+from __future__ import annotations
 """Tests for ao3downloader.parse_pdf — PDF metadata extraction."""
 
 import glob

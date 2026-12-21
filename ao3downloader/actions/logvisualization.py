@@ -1,3 +1,4 @@
+from __future__ import annotations
 '''Create an html document for the purpose of visualizing the logfile. Not the most optimized thing ever but it does the job.'''
 
 import datetime

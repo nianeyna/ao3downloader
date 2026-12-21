@@ -1,3 +1,4 @@
+from __future__ import annotations
 import os
 from collections.abc import Callable
 from typing import NamedTuple
@@ -99,7 +100,8 @@ actions: dict[str, MenuAction] = {
 
 def ao3downloader():
     try:
-        os.system('clear||cls')
+        if os.isatty(1):
+            os.system('cls' if os.name == 'nt' else 'clear')
         fileOps = FileOps()
         fileOps.initialize()
         print(strings.MESSAGE_WELCOME.format(os.getcwd(), QUIT_ACTION, strings.INI_FILE_NAME))

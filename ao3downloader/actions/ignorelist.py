@@ -1,3 +1,4 @@
+from __future__ import annotations
 from ao3downloader import strings
 from ao3downloader.actions import shared
 from ao3downloader.fileio import FileOps

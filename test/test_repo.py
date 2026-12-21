@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from unittest.mock import MagicMock
 
 import pytest
-import requests
+from curl_cffi import requests
 from bs4 import BeautifulSoup
 
 from ao3downloader import exceptions, strings
@@ -510,7 +510,7 @@ def test_login_succeeds_when_logged_in_body_class_present(mock_repo):
 
     post_call = mock_repo.session.request.call_args_list[1]
     method, url = post_call.args[0], post_call.args[1]
-    payload = post_call.args[2]
+    payload = post_call.kwargs['data']
     assert method == 'POST'
     assert url == strings.AO3_LOGIN_URL
     assert payload['authenticity_token'] == expected_token
@@ -545,7 +545,7 @@ def test_mark_work_as_read_posts_patch_with_token(mock_repo):
     mock_repo.mark_work_as_read(soup, MARKED_FOR_LATER_URL)
 
     call = mock_repo.session.request.call_args
-    method, url, data = call.args[0], call.args[1], call.args[2]
+    method, url, data = call.args[0], call.args[1], call.kwargs['data']
     assert method == 'PATCH'
     assert url == strings.AO3_MARK_READ_URL.format(MARKED_FOR_LATER_WORK_ID)
     assert data == {'authenticity_token': expected_token}
@@ -599,3 +599,40 @@ def test_log_error_omits_stacktrace_for_ao3_exception(mock_repo, fake_fileops):
     assert 'stacktrace' not in entry
 
 # endregion
+
+
+def test_filtered_author_pages(mock_repo, fake_fileops, monkeypatch):
+    from ao3downloader.ao3 import Ao3
+    from unittest.mock import Mock
+
+    url = "https://archiveofourown.org/users/jiuxiao/pseuds/jiuxiao/works?fandom_id=23172234"
+    pagination = '<ol class="pagination"><li>1</li><li>2</li></ol>'
+    def listing(ids):
+        anchors = ''.join(f'<a href="/works/{i}">work</a>' for i in ids)
+        return make_response(text=pagination + f'<ol class="index group">{anchors}</ol>')
+
+    waits = []
+    monkeypatch.setattr("ao3downloader.repo.sleep", waits.append)
+    mock_repo.session.request.side_effect = [listing([123]), listing([123, 456])]
+    client = Ao3(mock_repo, fake_fileops, ["EPUB"], None, False, False)
+    client.download_work = Mock()
+    client.download_recursive(url, {}, [])
+    assert [c.args[1] for c in mock_repo.session.request.call_args_list] == [url, url + "&page=2"]
+    assert [c.args[0] for c in client.download_work.call_args_list] == [
+        "https://archiveofourown.org/works/123", "https://archiveofourown.org/works/456"]
+    assert len(waits) == 1 and 4 <= waits[0] <= 8
+
+
+def test_epub_rejects_html(mock_repo):
+    mock_repo.session.request.return_value = make_response(text="<html>Login</html>")
+    with pytest.raises(ValueError, match="Invalid EPUB"):
+        mock_repo.get_book("https://archiveofourown.org/downloads/123/work.epub?v=1")
+
+
+def test_session_cookies(fake_fileops, monkeypatch):
+    monkeypatch.setenv("AO3_CF_CLEARANCE", "test1")
+    monkeypatch.setenv("AO3_OTWARCHIVE_SESSION", "test2")
+    with Repository(fake_fileops) as repo:
+        assert {(c.name, c.value, c.domain, c.secure) for c in repo.session.cookies.jar} == {
+            ("cf_clearance", "test1", "archiveofourown.org", True),
+            ("_otwarchive_session", "test2", "archiveofourown.org", True)}

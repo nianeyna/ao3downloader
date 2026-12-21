@@ -1,13 +1,18 @@
+from __future__ import annotations
 """Web requests go here."""
 
 import datetime
+import os
 import traceback
 import xml.etree.ElementTree as ET
 from time import sleep
+from io import BytesIO
+from random import uniform
+from urllib.parse import urlsplit
+from zipfile import BadZipFile, ZipFile
 
-import requests
+from curl_cffi import requests
 from bs4 import BeautifulSoup
-from requests import codes
 
 from ao3downloader import exceptions, parse_soup, parse_text, strings
 from ao3downloader.fileio import FileOps
@@ -15,7 +20,6 @@ from ao3downloader.fileio import FileOps
 
 class Repository:
 
-    headers = {'user-agent': 'ao3downloader +nianeyna@gmail.com'}
     timeout = 60
 
     retry_statuses = frozenset([500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530])
@@ -25,7 +29,13 @@ class Repository:
 
     def __init__(self, fileops: FileOps) -> None:
         self.fileops = fileops
-        self.session = requests.Session()
+        self.session = requests.Session(impersonate="chrome")
+        self._requested_ao3 = False
+        for name, key in (("cf_clearance", "AO3_CF_CLEARANCE"),
+                          ("_otwarchive_session", "AO3_OTWARCHIVE_SESSION")):
+            value = os.getenv(key, "").strip()
+            if value:
+                self.session.cookies.set(name, value, domain=strings.AO3_DOMAIN, path="/", secure=True)
         self.debug = fileops.get_ini_value_boolean(strings.INI_DEBUG_LOGGING, False)
         self.extra_wait = fileops.get_ini_value_integer(strings.INI_WAIT_TIME, 0)
         self.max_retries = fileops.get_ini_value_integer(strings.INI_MAX_RETRIES, 0)
@@ -60,6 +70,13 @@ class Repository:
         """Get content from url. Intended for downloading works from ao3."""
 
         response = self.my_request('GET', url).content
+        if urlsplit(url).path.lower().endswith(".epub"):
+            try:
+                with ZipFile(BytesIO(response)) as book:
+                    if book.read("mimetype") != b"application/epub+zip":
+                        raise ValueError("Invalid EPUB mimetype")
+            except (BadZipFile, KeyError) as exc:
+                raise ValueError("Invalid EPUB download") from exc
         return response
 
 
@@ -68,19 +85,24 @@ class Repository:
 
         # normalize http -> https for ao3 links. older downloaded works may contain http
         # links in their embedded metadata, and the resulting redirect trips cloudflare.
-        if strings.AO3_DOMAIN in url.lower() and url.lower().startswith('http://'):
+        is_ao3 = urlsplit(url).hostname in (strings.AO3_DOMAIN, 'www.' + strings.AO3_DOMAIN)
+        if is_ao3 and url.lower().startswith('http://'):
             url = 'https://' + url[len('http://'):]
 
         attempt = 0
         timeouts = 0
 
         while True:
-            should_retry = strings.AO3_DOMAIN in url.lower() and (self.max_retries == 0 or attempt < self.max_retries)
+            should_retry = is_ao3 and (self.max_retries == 0 or attempt < self.max_retries)
             retry_delay = self.get_delay(attempt)
 
             try:
                 try:
-                    response = self.session.request(method, url, data, headers=self.headers, timeout=self.timeout)
+                    if is_ao3:
+                        if self._requested_ao3:
+                            sleep(uniform(4, 8))
+                        self._requested_ao3 = True
+                    response = self.session.request(method, url, data=data, timeout=self.timeout)
                 except requests.exceptions.Timeout as e: # raw timeout exceptions are way too verbose
                     raise exceptions.TimeoutException(strings.ERROR_TIMEOUT.format(self.timeout)) from e
             except Exception as e:
@@ -102,14 +124,15 @@ class Repository:
 
             timeouts = 0
 
-            if response.status_code in self.retry_statuses:
+            challenge = self.is_cloudflare_response(response)
+            if not challenge and response.status_code in self.retry_statuses:
                 if self.retry_or_raise(should_retry, attempt, method, url, retry_delay,
                         str(response.status_code),
                         exceptions.InvalidStatusCodeException(strings.ERROR_INVALID_STATUS_CODE.format(response.status_code))):
                     attempt += 1
                     continue
 
-            if response.status_code == codes['too_many_requests']:
+            if response.status_code == 429:
                 try:
                     pause_time = int(response.headers['retry-after'])
                 except:
@@ -125,7 +148,8 @@ class Repository:
 
             # this check follows the retry-after check because a cloudflare response that is also 
             # a 429 can happen, and should be handled with pause logic rather than retry logic
-            if self.is_cloudflare_response(response):
+            if challenge:
+                should_retry = should_retry and attempt < 3
                 if self.retry_or_raise(should_retry, attempt, method, url, retry_delay,
                         strings.ERROR_CLOUDFLARE,
                         exceptions.CloudflareException(strings.ERROR_CLOUDFLARE)):
@@ -168,7 +192,7 @@ class Repository:
         payload = {'authenticity_token': token}
         try:
             response = self.my_request('PATCH', link, payload)
-            if response.status_code != codes['ok']:
+            if response.status_code != 200:
                 log = {'link': link, 'message': strings.ERROR_MARK_READ, 'error': 
                        strings.ERROR_INVALID_STATUS_CODE.format(response.status_code), 'success': False}
                 self.fileops.write_log(log)
@@ -195,6 +219,8 @@ class Repository:
 
     @staticmethod
     def is_cloudflare_response(response: requests.Response) -> bool:
+        if response.headers.get('cf-mitigated') == 'challenge':
+            return True
         content_type = response.headers.get('Content-Type', '').lower()
         if not content_type.startswith('text/html'):
             return False

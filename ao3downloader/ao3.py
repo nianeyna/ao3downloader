@@ -1,3 +1,4 @@
+from __future__ import annotations
 """Download works from ao3."""
 
 import os

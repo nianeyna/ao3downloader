@@ -1,3 +1,4 @@
+from __future__ import annotations
 """File operations go here."""
 
 import configparser
@@ -28,7 +29,7 @@ class FileOps:
             print(strings.MESSAGE_DOWNLOAD_FOLDER_ERROR.format(self.downloadfolder))
             raise
         if not os.path.exists(self.inifile):
-            with importlib.resources.open_text(strings.SETTINGS_FOLDER_NAME, self.inifile) as f:
+            with importlib.resources.files(strings.SETTINGS_FOLDER_NAME).joinpath(strings.INI_FILE_NAME).open(encoding='utf-8') as f:
                 with open(self.inifile, 'w', encoding='utf-8') as ini_file:
                     ini_file.write(f.read())
         if (self.get_ini_value_boolean(strings.INI_PASSWORD_SAVE, False) == False):
@@ -38,7 +39,7 @@ class FileOps:
     def update_ini(self) -> None:
         with open(self.inifile, 'r', encoding='utf-8') as l: 
             local = l.read()
-        with importlib.resources.open_text(strings.SETTINGS_FOLDER_NAME, self.inifile) as r: 
+        with importlib.resources.files(strings.SETTINGS_FOLDER_NAME).joinpath(strings.INI_FILE_NAME).open(encoding='utf-8') as r:
             remote = r.read()
         ini_differences = self.ini_differences(local, remote)
         if ini_differences: self.save_new_ini(ini_differences)
@@ -80,10 +81,13 @@ class FileOps:
 
 
     def save_new_ini(self, ini_differences: str) -> None:
-        package_version = importlib.metadata.version('ao3downloader')
+        try:
+            package_version = importlib.metadata.version('ao3downloader')
+        except importlib.metadata.PackageNotFoundError:
+            package_version = 'local'
         new_inifile = f'settings-v{package_version}.ini'
         if not os.path.exists(new_inifile):
-            with importlib.resources.open_text(strings.SETTINGS_FOLDER_NAME, self.inifile) as f:
+            with importlib.resources.files(strings.SETTINGS_FOLDER_NAME).joinpath(strings.INI_FILE_NAME).open(encoding='utf-8') as f:
                 with open(new_inifile, 'w', encoding='utf-8') as ini_file:
                     ini_file.write(f.read())
             print(strings.MESSAGE_INI_FILE_CHANGED.format(new_inifile))
