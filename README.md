@@ -1,3 +1,10 @@
+> This is a modified fork of [nianeyna/AO3Downloader](https://github.com/nianeyna/AO3Downloader), licensed under GPL-3.0.
+>
+> **Changes made in this fork:（还没改）**
+> - [例如：默认下载格式改为 EPUB，自动跳过 series 询问]
+> - [例如：优化了文件名格式，方便导入微信读书]
+> - [例如：调整了默认请求间隔，减少 300s 冷却触发]
+
 ## What is this?
 
 This is a program intended to help you download fanfiction from the [Archive of Our Own](https://archiveofourown.org/) in bulk. This program is primarily intended to work with links to the Archive of Our Own itself, but has a secondary function of downloading any [Pinboard](https://pinboard.in/) bookmarks that link to the Archive of Our Own. You can ignore the Pinboard functionality if you don't know what Pinboard is or don't use Pinboard.
