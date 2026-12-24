@@ -1,0 +1,25 @@
+:root{font:16px/1.55 system-ui,sans-serif;color:#302829;background:#f8f6f1;--wine:#851c32}
+body{margin:0}
+header{background:var(--wine);color:white}
+header div,main{width:min(94%,940px);margin:auto}
+header div,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header div{padding:16px 0}
+b,h1,h2{font-family:Georgia,serif}
+b{font-size:24px}
+header button{margin-left:auto;background:transparent;color:white}
+h1{margin:38px 0 18px;font-size:30px}
+h2{font-size:22px;margin-top:32px}
+form,article{background:white;border:1px solid #ded8d3;padding:22px;border-radius:12px;margin-bottom:16px}
+button,select,input{font:inherit;border:1px solid #cfc5bd;background:white;border-radius:6px;padding:9px 12px;color:inherit}
+button,select,summary{cursor:pointer;font-size:14px}
+button:hover,.primary{background:var(--wine);color:white}
+.primary:hover{background:#641225}
+input{width:100%;box-sizing:border-box;margin:8px 0 16px}
+select{flex:1;max-width:100%}
+form small{display:block;color:#726767;margin-top:16px}
+a,#alert,.error,strong{color:var(--wine);overflow-wrap:anywhere}
+progress{width:100%;accent-color:var(--wine);margin-top:14px;height:12px}
+article p{margin:6px 0 14px}
+details{margin-top:12px;max-height:280px;overflow:auto}
+details p{border-top:1px solid #eee;padding:6px;font-size:14px}
+section{padding-bottom:60px}
