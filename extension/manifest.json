@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "AO3 Downloader · EPUB",
+  "version": "2.3.0",
+  "minimum_chrome_version": "116",
+  "description": "Queue AO3 works and filtered lists. Resume locally and check for updates.",
+  "permissions": ["activeTab", "scripting", "downloads", "offscreen", "alarms", "storage"],
+  "host_permissions": ["https://archiveofourown.org/*"],
+  "action": {"default_title": "AO3 Downloader"},
+  "background": {"service_worker": "worker.js", "type": "module"},
+  "content_security_policy": {"extension_pages": "default-src 'self'; connect-src https://archiveofourown.org; object-src 'none'; frame-src 'none'; img-src 'none'"}
+}
