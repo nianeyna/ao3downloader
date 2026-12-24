@@ -4,16 +4,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AO3 Downloader · 2.3</title>
 <link rel="stylesheet" href="style.css">
-<header><div><b>AO3 <i>Downloader</i></b><small>EPUB &nbsp; / &nbsp; V2.3</small><button id="lang">English</button></div></header>
+<header><div><b>AO3 <i>Downloader</i></b><small>EPUB &nbsp; / &nbsp; V2.3.1</small><button id="lang">English</button></div></header>
 <main>
 <h1 data-t="heading"></h1>
 <form>
 <label data-t="link" for="url"></label>
 <input id="url" required type="url" placeholder="https://archiveofourown.org/works/…">
 <div class="row">
+<select id="format" aria-label="Format"><option value="html">HTML</option><option value="epub">EPUB</option><option value="pdf">PDF</option><option value="mobi">MOBI</option><option value="azw3">AZW3</option></select>
 <select id="all" aria-label="Pages"><option data-t="all" value="yes"></option><option data-t="one" value="no"></option></select>
 <select id="mode" aria-label="Duplicates"><option value="update" data-t="update"></option><option value="skip" data-t="skipMode"></option><option value="force" data-t="force"></option></select>
-<select id="naming" aria-label="Filename"><option value="folder" data-t="folder"></option><option value="title" data-t="title"></option><option value="id">ID.epub</option></select>
+<select id="naming" aria-label="Filename"><option value="folder" data-t="folder"></option><option value="title" data-t="title"></option><option value="id">ID</option></select>
 <button type="submit" class="primary" data-t="add"></button>
 </div>
 <small data-t="note"></small>

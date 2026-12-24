@@ -71,3 +71,14 @@ test('verification pauses immediately',async()=>{
   assert.equal(r.state.jobs[0].status,'paused')
   assert.equal(r.state.jobs[0].error,'CHECK')
 })
+test('legacy EPUB history does not skip HTML for the same work',async()=>{
+  saved={jobs:[],history:{17:{stamp:'old'}},until:0}
+  const r=await boot()
+  await r.command({...add,format:'html',visible:{links:[origin+'/downloads/17/test.html']}})
+  globalThis.fetch=async url=>({url,status:200,headers:new Headers({'content-type':'text/html'}),ok:true,
+    blob:async()=>new Blob(['<div id="chapters">Work</div>'])})
+  await r.tick()
+  assert.equal(r.state.jobs[0].items[0].result,'done')
+  assert.ok(saved.history['17.html'])
+  assert.equal(saved.history[17].stamp,'old')
+})

@@ -18,12 +18,12 @@ chrome.action.onClicked.addListener(async tab=>{
       const [{result}] = await chrome.scripting.executeScript({
         target:{tabId:tab.id},
         func:()=>({
-          href:[...document.querySelectorAll('li.download a')].find(a=>a.textContent.trim()==='EPUB')?.href,
+          links:[...document.querySelectorAll('a[href*="/downloads/"]')].map(a=>a.href),
           title:document.querySelector('h2.title')?.textContent.trim(),
           author:document.querySelector('h3.byline a[rel="author"]')?.textContent.trim()
         })
       })
-      if(result?.href) await chrome.storage.session.set({[hash]:result})
+      await chrome.storage.session.set({[hash]:result?.links?.length ? result : null})
     } catch { /* Fall back to fetching the work page. */ }
   }
   chrome.tabs.create({url:chrome.runtime.getURL('index.html')+'#'+hash})

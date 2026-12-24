@@ -1,4 +1,4 @@
-import {origin,safe,source,workId,listing,details,delay,valid,filename,skip} from './core.mjs'
+import {origin,matchLink,formats,source,workId,listing,details,delay,valid,filename,skip} from './core.mjs'
 const worker = (op,data={})=>chrome.runtime.sendMessage({to:'worker',op,...data})
 const db = await new Promise((resolve,reject)=>{
   const req = indexedDB.open('archive',1)
@@ -31,7 +31,9 @@ function command(m) {
   if (m.op==='add') {
     const url = source(m.url)
     const id = workId(url)
-    state.jobs.unshift({key:crypto.randomUUID(),url,mode:m.mode,naming:m.naming,all:m.all,
+    const format=m.format || 'epub'
+    if(!formats.includes(format)) throw Error('FORMAT')
+    state.jobs.unshift({key:crypto.randomUUID(),format,url,mode:m.mode,naming:m.naming,all:m.all,
       next:id?'':url,pages:[],items:id?[{id,title:id,stamp:'',visible:m.visible}]:[],status:'run',error:''})
   } else {
     const j = state.jobs.find(j=>j.key===m.key)
@@ -69,9 +71,11 @@ async function request(j,url,book=false) {
     r.headers.get('cf-mitigated')==='challenge' || r.url.includes('/users/login')) throw Error('CHECK')
   if(!r.ok) throw Error(String(r.status))
   if(book) {
-    if(r.headers.get('content-type')?.includes('text/html')) throw Error('CHECK')
+    const format=j.format||'epub'
+    if(format!=='html' && r.headers.get('content-type')?.includes('text/html')) throw Error('CHECK')
     const blob=await r.blob()
-    if(!valid(new Uint8Array(await blob.slice(0,128).arrayBuffer()))) throw Error('EPUB')
+    const bytes=new Uint8Array(await blob.slice(0,format==='html'?262144:128).arrayBuffer())
+    if(!valid(bytes,format)) throw Error(format==='html'?'BAD_HTML':'INVALID')
     return blob
   }
   const doc=new DOMParser().parseFromString(await r.text(),'text/html')
@@ -81,13 +85,13 @@ async function request(j,url,book=false) {
 async function save(j,i,blob) {
   const url=URL.createObjectURL(blob)
   try {
-    i.download=await worker('save',{url,name:filename(i,j.naming)})
+    i.download=await worker('save',{url,name:filename(i,j.naming,j.format)})
     if(!Number.isInteger(i.download)) throw Error('SAVE')
     await persist()
-    await finish(i)
+    await finish(j,i)
   } finally { URL.revokeObjectURL(url) }
 }
-async function finish(i) {
+async function finish(j,i) {
   let status
   do {
     status=await worker('status',{id:i.download})
@@ -95,7 +99,7 @@ async function finish(i) {
   } while(status==='in_progress')
   delete i.download
   if(status!=='complete') throw Error('SAVE')
-  state.history[i.id]={stamp:i.stamp}
+  state.history[!j.format || j.format==='epub' ? i.id : i.id+'.'+j.format]={stamp:i.stamp}
   i.result='done'
 }
 async function step(j,i) {
@@ -110,14 +114,16 @@ async function step(j,i) {
     j.next=j.all && !j.pages.includes(data.next) ? data.next : ''
     return
   }
-  if(Number.isInteger(i.download)) return finish(i)
-  if(skip(state.history[i.id],i,j.mode)) { i.result='skip'; return }
+  if(Number.isInteger(i.download)) return finish(j,i)
+  if(skip(state.history[!j.format || j.format==='epub' ? i.id : i.id+'.'+j.format],i,j.mode)) { i.result='skip'; return }
   const url=origin+'/works/'+i.id
   const visible=i.visible
   delete i.visible
-  const meta=visible?.href && safe(visible.href).startsWith(origin+'/downloads/'+i.id+'/')
-    ? {url:visible.href,title:visible.title||i.id,author:visible.author||'Anonymous'}
-    : details(await request(j,url),i.id)
+  const format=j.format||'epub'
+  const direct=matchLink(visible?.links || [visible?.href],i.id,format)
+  const meta=direct
+    ? {url:direct,title:visible.title||i.id,author:visible.author||'Anonymous'}
+    : details(await request(j,url),i.id,format)
   i.title=meta.title
   i.author=meta.author
   const blob=await request(j,meta.url,true)
@@ -139,7 +145,7 @@ async function tick() {
     if(code==='429' || code==='NETWORK' || /^5\d\d$/.test(code)) {
       if(code!=='429') state.until=Date.now()+15000*2**(j.tries-1)
       if(j.tries>=4) j.status='paused'
-    } else if(i && ['404','410','EPUB','SAVE'].includes(code)) {
+    } else if(i && ['404','410','INVALID','FORMAT','SAVE'].includes(code)) {
       Object.assign(i,{result:'failed',error:code})
       j.tries=0
     } else j.status='paused'

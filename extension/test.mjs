@@ -37,3 +37,18 @@ test('reject HTML responses',()=>{
   assert.ok(!valid(Buffer.from('<html>login</html>')))
   assert.ok(valid(Buffer.from('PK\x03\x04mimetypeapplication/epub+zip')))
 })
+test('HTML-only work with query and a missing EPUB option',()=>{
+  const doc={querySelectorAll:()=>[{getAttribute:()=>'/downloads/33539260/title.html?updated_at=7'}],querySelector:()=>null}
+  assert.match(details(doc,'33539260','html').url,/title\.html\?updated_at=7$/)
+  assert.throws(()=>details(doc,'33539260','epub'),/FORMAT/)
+  assert.equal(filename({id:'17',title:'A'},'id','html'),'AO3/17.html')
+})
+test('distinguish HTML export from login and verification',()=>{
+  assert.ok(valid(Buffer.from('<html><div id="preface">Work</div></html>'),'html'))
+  assert.ok(!valid(Buffer.from('<form id="new_user">'),'html'))
+  assert.ok(!valid(Buffer.from('<div id="challenge-stage"></div>'),'html'))
+})
+test('PDF and Kindle headers',()=>{
+  assert.ok(valid(Buffer.from('%PDF-1.4'),'pdf'))
+  for(const f of ['mobi','azw3']) assert.ok(valid(Buffer.from(' '.repeat(60)+'BOOKMOBI'),f))
+})
