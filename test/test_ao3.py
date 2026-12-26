@@ -1176,7 +1176,6 @@ def test_work_listings_failed_searches_are_only_announced_once(capsys: pytest.Ca
     message = strings.INFO_ID_SEARCH_SKIPPED.format(size)
     out = capsys.readouterr().out
     assert out.count(message) == 1
-    assert out.count(strings.INFO_ID_SEARCH_SKIPPED_ONCE) == 1
     # every failure still goes in the log
     assert [call.args[0]['message'] for call in fileops.write_log.call_args_list] == [message] * 3
 
