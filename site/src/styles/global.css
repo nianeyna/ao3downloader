@@ -31,31 +31,31 @@
 @font-face {
   font-family: 'P22 Mackinac';
   src:
-    url('/ao3downloader/fonts/P22MackinacProBook/font.woff2') format('woff2'),
-    url('/ao3downloader/fonts/P22MackinacProBook/font.woff') format('woff');
+    url('../fonts/P22MackinacProBook/font.woff2') format('woff2'),
+    url('../fonts/P22MackinacProBook/font.woff') format('woff');
 }
 
 @font-face {
   font-family: 'P22 Mackinac';
   font-style: italic;
   src:
-    url('/ao3downloader/fonts/P22MackinacProBookItalic/font.woff2') format('woff2'),
-    url('/ao3downloader/fonts/P22MackinacProBookItalic/font.woff') format('woff');
+    url('../fonts/P22MackinacProBookItalic/font.woff2') format('woff2'),
+    url('../fonts/P22MackinacProBookItalic/font.woff') format('woff');
 }
 
 @font-face {
   font-family: 'P22 Mackinac';
   font-weight: bold;
   src:
-    url('/ao3downloader/fonts/P22MackinacProBold/font.woff2') format('woff2'),
-    url('/ao3downloader/fonts/P22MackinacProBold/font.woff') format('woff');
+    url('../fonts/P22MackinacProBold/font.woff2') format('woff2'),
+    url('../fonts/P22MackinacProBold/font.woff') format('woff');
 }
 
 @font-face {
   font-family: 'Victor Mono';
   src:
-    url('/ao3downloader/fonts/VictorMono/VictorMono-Regular.woff2') format('woff2'),
-    url('/ao3downloader/fonts/VictorMono/VictorMono-Regular.woff') format('woff');
+    url('../fonts/VictorMono/VictorMono-Regular.woff2') format('woff2'),
+    url('../fonts/VictorMono/VictorMono-Regular.woff') format('woff');
 }
 
 html {

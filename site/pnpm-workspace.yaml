@@ -1,8 +1,8 @@
-onlyBuiltDependencies:
-  - '@tailwindcss/oxide'
-  - core-js
-  - esbuild
-  - sharp
+allowBuilds:
+  '@tailwindcss/oxide': true
+  core-js: true
+  esbuild: true
+  sharp: true
 overrides:
   defu@<=6.1.4: '>=6.1.5'
   h3@<1.15.6: '>=1.15.6'
@@ -13,3 +13,5 @@ overrides:
   picomatch@>=4.0.0 <4.0.4: '>=4.0.4'
   rollup@>=4.0.0 <4.59.0: '>=4.59.0'
   smol-toml@<1.6.1: '>=1.6.1'
+  svgo>css-select: ^7.0.0
+  svgo>css-what: ^8.1.0
