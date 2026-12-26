@@ -532,7 +532,7 @@ def test_update_work_page_no_update(page_chapters: str) -> None:
     ao3, repo, fileops = make_ao3()
 
     with work_page_chapters(repo, page_chapters):
-        ao3.update_work(WORK_URL, {}, '5')
+        ao3.update_work(WORK_URL, {}, 5)
 
     repo.get_soup.assert_called_once_with(WORK_URL)
     fileops.save_bytes.assert_not_called()
@@ -546,7 +546,7 @@ def test_update_work_page_update_available_fetches_page_once() -> None:
 
     with work_page_chapters(repo, '10/?'):
         log: dict[str, object] = {}
-        ao3.update_work(WORK_URL, log, '5')
+        ao3.update_work(WORK_URL, log, 5)
 
     repo.get_soup.assert_called_once_with(WORK_URL)
     fileops.save_bytes.assert_called_once()
@@ -557,7 +557,7 @@ def test_update_work_page_update_available_fetches_page_once() -> None:
 def test_update_work_blurb_no_update_makes_no_requests(blurb_chapters: str) -> None:
     ao3, repo, fileops = make_ao3()
 
-    ao3.update_work(WORK_URL, {}, '5', make_chapters_listing_soup(blurb_chapters))
+    ao3.update_work(WORK_URL, {}, 5, make_chapters_listing_soup(blurb_chapters))
 
     repo.get_soup.assert_not_called()
     repo.get_book_response.assert_not_called()
@@ -570,7 +570,7 @@ def test_update_work_blurb_update_available_downloads_from_blurb() -> None:
     repo.get_book_response.return_value = make_download_response()
 
     log: dict[str, object] = {}
-    ao3.update_work(WORK_URL, log, '5', make_chapters_listing_soup('10/?'))
+    ao3.update_work(WORK_URL, log, 5, make_chapters_listing_soup('10/?'))
 
     repo.get_soup.assert_not_called()
     repo.get_book_response.assert_called_once_with(CONSTRUCTED_EPUB_URL)
@@ -585,7 +585,7 @@ def test_update_work_blurb_update_available_blurb_download_not_possible() -> Non
     repo.get_book.return_value = b'content'
 
     with try_download_patches():
-        ao3.update_work(WORK_URL, {}, '5', make_chapters_listing_soup('10/?'))
+        ao3.update_work(WORK_URL, {}, 5, make_chapters_listing_soup('10/?'))
 
     repo.get_soup.assert_called_once_with(WORK_URL)
     repo.get_book_response.assert_not_called()
@@ -600,7 +600,7 @@ def test_update_work_unusable_blurb_checks_work_page(listing_html: str) -> None:
     ao3, repo, fileops = make_ao3()
 
     with work_page_chapters(repo, '5/?'):
-        ao3.update_work(WORK_URL, {}, '5', get_blurb_listing_soup(listing_html))
+        ao3.update_work(WORK_URL, {}, 5, get_blurb_listing_soup(listing_html))
 
     repo.get_soup.assert_called_once_with(WORK_URL)
     fileops.save_bytes.assert_not_called()
@@ -612,7 +612,7 @@ def test_update_work_check_failure_is_logged() -> None:
     repo.get_soup.side_effect = exceptions.DeletedException('Deleted')
 
     log: dict[str, object] = {}
-    ao3.update_work(WORK_URL, log, '5')
+    ao3.update_work(WORK_URL, log, 5)
 
     assert log == {'link': WORK_URL, 'error': 'Deleted', 'success': False}
     fileops.write_log.assert_called_once_with(log)
@@ -916,15 +916,15 @@ def test_update_passes_chapters_and_looked_up_listing() -> None:
     repo.get_soup.return_value = get_search_soup()
     listings = ao3.work_listings([WORK_URL], required=True)
     with patch.object(Ao3, Ao3.update_work.__name__) as mock_uw:
-        ao3.update(WORK_URL, '5', listings)
+        ao3.update(WORK_URL, 5, listings)
 
-    mock_uw.assert_called_once_with(WORK_URL, {}, '5', repo.get_soup.return_value)
+    mock_uw.assert_called_once_with(WORK_URL, {}, 5, repo.get_soup.return_value)
 
 
 def test_update_catches_exception() -> None:
     ao3, _, fileops = make_ao3()
     with patch.object(Ao3, Ao3.update_work.__name__, side_effect=Exception('boom')):
-        ao3.update(WORK_URL, '5')
+        ao3.update(WORK_URL, 5)
 
     fileops.write_log.assert_called_once()
     assert fileops.write_log.call_args is not None

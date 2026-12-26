@@ -256,7 +256,7 @@ def get_work_metadata_from_work(soup: BeautifulSoup, link: str) -> dict:
     metadata['warning'] = str.join(', ', list(map(lambda x: x.get_text(), soup.select('dd.warning a'))))
     metadata['category'] = str.join(', ', list(map(lambda x: x.get_text(), soup.select('dd.category a'))))
     metadata['words'] = get_text_or_empty(soup, 'dd.words').replace(',', '').strip()
-    metadata['chapters'] = get_current_chapters(soup)
+    metadata['chapters'] = str(get_current_chapters(soup))
     metadata['language'] = get_text_or_empty(soup, 'dd.language')
     metadata['published'] = get_text_or_empty(soup, 'dd.published')
     updated = get_text_or_empty(soup, 'dd.status')
@@ -381,7 +381,7 @@ def get_filename_metadata_from_blurb(blurb: Tag, link: str) -> dict:
     metadata['warning'] = str.join(', ', list(map(lambda x: x.get_text(), blurb.select('li.warnings a'))))
     metadata['category'] = get_blurb_category(blurb)
     metadata['words'] = get_text_or_empty(blurb, 'dd.words').replace(',', '').strip()
-    metadata['chapters'] = get_current_chapters(blurb)
+    metadata['chapters'] = str(get_current_chapters(blurb))
     metadata['language'] = get_text_or_empty(blurb, 'dd.language')
     series_list = list(map(lambda x: get_series_from_span(x), blurb.select('ul[class="series"] li')))
     metadata['series_title'] = str.join(', ', list(map(lambda x: x[0], series_list)))
@@ -389,12 +389,12 @@ def get_filename_metadata_from_blurb(blurb: Tag, link: str) -> dict:
     return metadata
 
 
-def get_current_chapters(soup: BeautifulSoup | Tag) -> str:
+def get_current_chapters(soup: BeautifulSoup | Tag) -> int:
     chapters = list(soup.select('dl.stats dd.chapters'))
-    if not chapters: return '-1'
+    if not chapters: return -1
     text = chapters[0].get_text().strip()
     index = text.find('/')
-    if index == -1: return '-1'
+    if index == -1: return -1
     return parse_text.get_current_chapters(text, index)
 
 

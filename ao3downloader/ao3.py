@@ -97,7 +97,7 @@ class Ao3:
             self.log_error(log, e)
 
 
-    def update(self, link: str, chapters: str, listings: WorkListings | None = None) -> None:
+    def update(self, link: str, chapters: int, listings: WorkListings | None = None) -> None:
 
         log = {}
 
@@ -280,7 +280,7 @@ class Ao3:
             self.fileops.write_log(log)
 
 
-    def update_work(self, link: str, log: dict, chapters: str, listing_soup: BeautifulSoup | None = None) -> None:
+    def update_work(self, link: str, log: dict, chapters: int, listing_soup: BeautifulSoup | None = None) -> None:
         """Download a single work, but only if it has more chapters than the given chapter count"""
 
         work_soup = None
@@ -291,7 +291,7 @@ class Ao3:
             if current is None:
                 work_soup = self.get_work_soup(link)
                 current = parse_soup.get_current_chapters(work_soup)
-            if int(current) <= int(chapters): return
+            if current <= chapters: return
         except Exception as e:
             self.log_error(log, e)
             return
@@ -299,14 +299,14 @@ class Ao3:
         self.download_work(link, log, listing_soup, work_soup)
 
 
-    def get_blurb_chapters(self, work_url: str, listing_soup: BeautifulSoup | None) -> str | None:
+    def get_blurb_chapters(self, work_url: str, listing_soup: BeautifulSoup | None) -> int | None:
         """Get the current chapter count for a work from its listing blurb, or None if that isn't possible."""
 
         if listing_soup is None: return None
         blurb = parse_soup.get_work_blurb(listing_soup, work_url)
         if blurb is None: return None
         current = parse_soup.get_current_chapters(blurb)
-        return current if current.isdigit() else None
+        return current if current >= 0 else None
 
 
     def get_work_soup(self, work_url: str) -> BeautifulSoup:

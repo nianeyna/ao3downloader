@@ -244,9 +244,10 @@ def get_num_from_link(link: str, start: int) -> str:
     return link[start:end]
 
 
-def get_total_chapters(text: str, index: int) -> str:
+def get_total_chapters(text: str, index: int) -> int:
     """
     read characters after index until encountering a space.
+    returns -1 if there is no number there, e.g. when the total is '?'.
     """
 
     totalchap = ''
@@ -256,15 +257,16 @@ def get_total_chapters(text: str, index: int) -> str:
         else:
             totalchap += c
     totalchap = re.sub(r'\D', '', totalchap)
-    return totalchap
+    return int(totalchap) if totalchap else -1
 
 
-def get_current_chapters(text: str, index: int) -> str:
+def get_current_chapters(text: str, index: int) -> int:
     """
     reverse text before index, then read characters from beginning of reversed text
     until encountering a space, then un-reverse the value you got.
     we assume here that the text does not include unicode values.
     this should be safe because ao3 doesn't have localization... I think.
+    returns -1 if there is no number there.
     """
 
     currentchap = ''
@@ -275,7 +277,7 @@ def get_current_chapters(text: str, index: int) -> str:
             currentchap += c
     currentchap = currentchap[::-1]
     currentchap = re.sub(r'\D', '', currentchap)
-    return currentchap
+    return int(currentchap) if currentchap else -1
 
 
 def get_last_visited(text: str) -> str:

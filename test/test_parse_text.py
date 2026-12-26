@@ -375,36 +375,36 @@ def test_get_page_number_reads_multi_digit():
 def test_get_total_chapters_basic():
     text = 'Chapters: 3/10 Words: 5000'
     index = text.find('/')
-    assert parse_text.get_total_chapters(text, index) == '10'
+    assert parse_text.get_total_chapters(text, index) == 10
 
 
 def test_get_current_chapters_basic():
     text = 'Chapters: 3/10 Words: 5000'
     index = text.find('/')
-    assert parse_text.get_current_chapters(text, index) == '3'
+    assert parse_text.get_current_chapters(text, index) == 3
 
 
 def test_get_current_chapters_multi_digit():
     text = 'Chapters: 42/100 Words: 5000'
     index = text.find('/')
-    assert parse_text.get_current_chapters(text, index) == '42'
+    assert parse_text.get_current_chapters(text, index) == 42
 
 
 @pytest.mark.parametrize('text, current, total', [
-    ('Chapters: 1,024/1,030 Words: 5000', '1024', '1030'),
-    ('Chapters: 5/? Words: 5000', '5', ''),
+    ('Chapters: 1,024/1,030 Words: 5000', 1024, 1030),
+    ('Chapters: 5/? Words: 5000', 5, -1),
 ], ids=['thousands separators', 'unknown total'])
 def test_get_chapters_keeps_only_digits(text, current, total):
-    # the counts are compared to each other and converted to numbers, so both have to be
-    # plain digits, and an unknown total has to differ from every possible current count
+    # the counts are compared to each other, and an unknown total has to differ from every
+    # possible current count
     index = text.find('/')
     assert parse_text.get_current_chapters(text, index) == current
     assert parse_text.get_total_chapters(text, index) == total
 
 
 def test_get_current_chapters_handles_index_0():
-    # No characters before index 0, so we get an empty string back.
-    assert parse_text.get_current_chapters('/10', 0) == ''
+    # No characters before index 0, so there is no number to find.
+    assert parse_text.get_current_chapters('/10', 0) == -1
 
 # endregion
 

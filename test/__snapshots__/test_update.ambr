@@ -54,37 +54,37 @@
 # ---
 # name: test_process_file_azw3_incomplete_work_snapshot
   dict({
-    'chapters': '3',
+    'chapters': 3,
     'link': 'https://archiveofourown.org/works/218676',
   })
 # ---
 # name: test_process_file_epub_incomplete_work_snapshot
   dict({
-    'chapters': '3',
+    'chapters': 3,
     'link': 'https://archiveofourown.org/works/218676',
   })
 # ---
 # name: test_process_file_html_incomplete_work_snapshot
   dict({
-    'chapters': '3',
+    'chapters': 3,
     'link': 'https://archiveofourown.org/works/218676',
   })
 # ---
 # name: test_process_file_mobi_incomplete_work_snapshot
   dict({
-    'chapters': '3',
+    'chapters': 3,
     'link': 'https://archiveofourown.org/works/218676',
   })
 # ---
 # name: test_process_file_pdf_incomplete_work_snapshot
   dict({
-    'chapters': '3',
+    'chapters': 3,
     'link': 'https://archiveofourown.org/works/218676',
   })
 # ---
 # name: test_process_file_pdf_tag_wall_snapshot
   dict({
-    'chapters': '10',
+    'chapters': 10,
     'link': 'https://archiveofourown.org/works/20907563',
   })
 # ---

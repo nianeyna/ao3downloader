@@ -490,7 +490,7 @@ def test_work_id_search_blurbs_can_be_downloaded_from(fixture_soup, worknum):
     timestamp = parse_soup.get_blurb_updated_timestamp(blurb)
 
     assert timestamp is not None and timestamp.isdigit()
-    assert parse_soup.get_current_chapters(blurb).isdigit()
+    assert parse_soup.get_current_chapters(blurb) > 0
 
 
 def test_get_work_urls_without_blurbs(fixture_soup):
