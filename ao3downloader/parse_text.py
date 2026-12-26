@@ -86,7 +86,19 @@ def get_download_slug(title: str, worknum: str) -> str:
     creates the filename portion of an ao3 download link from the work title.
     replicates the cleaning logic ao3 itself uses to generate download filenames
     (Download#clean and Download#file_name in app/models/download.rb of the
-    otwarchive codebase) so that constructed links match the real ones exactly.
+    otwarchive codebase) so that constructed links match the real ones wherever
+    possible. the match is not exact for every title: ao3 transliterates with the
+    ruby unidecoder gem, whose tables differ from python's unidecode for some
+    scripts and symbols.
+
+    ao3 serves the work under any name (only the work id and file type in the link
+    are used to find it), so this is not about getting a valid link or the right
+    work. generated downloads appear to be cached by url, so a link that differs
+    from the one on the work page gets a cache entry of its own instead of sharing
+    the one that work page links use. the first request for it makes ao3 generate
+    the file again, which is slower for us and puts avoidable load on their servers.
+    the slug is deterministic, so later requests for the same constructed link can
+    still be served from the cache.
     """
 
     slug = re.sub(r'&[A-Za-z0-9_]+;', '', title) # remove html-entity-like sequences

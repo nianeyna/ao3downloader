@@ -76,7 +76,8 @@ AO3_PROMPT_PASSWORD = 'please enter password:\nNOTE: password {} be saved. to ch
 AO3_PROMPT_PASSWORD_SAVE_TRUE = 'will'
 AO3_PROMPT_PASSWORD_SAVE_FALSE = 'will not'
 AO3_PROMPT_USE_SAVED_DOWNLOAD_TYPES = 'use saved download type list? ({}/{})'.format(PROMPT_YES, PROMPT_NO)
-AO3_ACCEPTABLE_DOWNLOAD_TYPES = ['AZW3', 'EPUB', 'MOBI', 'PDF', 'HTML']
+AO3_HTML_DOWNLOAD_TYPE = 'HTML'
+AO3_ACCEPTABLE_DOWNLOAD_TYPES = ['AZW3', 'EPUB', 'MOBI', 'PDF', AO3_HTML_DOWNLOAD_TYPE]
 AO3_PROMPT_DOWNLOAD_TYPE = 'please enter download type. choose from the following (case-sensitive):\n' + '\n'.join(AO3_ACCEPTABLE_DOWNLOAD_TYPES)
 AO3_PROMPT_DOWNLOAD_TYPES_COMPLETE = 'done entering file types? ({}/{})'.format(PROMPT_YES, PROMPT_NO)
 AO3_PROMPT_LINK = 'please enter a link to ao3 (for example bookmarks, search results, or a series)'
@@ -138,14 +139,14 @@ INFO_CONSTRUCTED_LINK_REJECTED = 'constructed download link was rejected; fallin
 INFO_ID_SEARCH_FAILED = 'could not look up works by id; works will be looked up individually for the rest of this run'
 INFO_ID_SEARCH_SKIPPED = 'could not look up the next {} works by id; they will be looked up individually'
 
-MESSAGE_TMR = 'ao3 has requested a {} second break\npaused at: {}\nresuming at: {}'
-MESSAGE_TMR_BACKOFF = 'ao3 is not accepting requests right now. waiting {} seconds before trying again\npaused at: {}\nresuming at: {}'
+MESSAGE_TOO_MANY_REQUESTS = 'ao3 has requested a {} second break\npaused at: {}\nresuming at: {}'
+MESSAGE_TOO_MANY_REQUESTS_BACKOFF = 'ao3 is not accepting requests right now. waiting {} seconds before trying again\npaused at: {}\nresuming at: {}'
 MESSAGE_RESUMING = 'resuming execution'
 MESSAGE_INCOMPLETE_FIC = 'found incomplete fic'
 MESSAGE_FIC_FILE = 'found fic file'
 MESSAGE_SERIES_FILE = 'found work in series'
 MESSAGE_RETRY = 'Retrying {} request. Attempt {}. {} seconds until next attempt.'
-MESSAGE_TMR_RETRY = 'Retrying {} request that received a 429. Attempt {}. {} seconds until next attempt.'
+MESSAGE_TOO_MANY_REQUESTS_RETRY = 'Retrying {} request that received a 429. Attempt {}. {} seconds until next attempt.'
 MESSAGE_SUCCESS = 'Successful {} request with status code {}'
 MESSAGE_WELCOME = 'welcome to ao3downloader!\nthe script has been initialized in the following directory:\n\t{}\nif you would like to change any settings, you may do so by entering\n\'{}\' to quit this menu and then editing the file \'{}\'\n(located at the above folder path) before running the script again.\n'
 MESSAGE_DOWNLOAD_FOLDER = 'downloads will be saved to:\n\t{}\n'
@@ -167,7 +168,8 @@ AO3_DOMAIN = 'archiveofourown.org'
 AO3_BASE_URL = 'https://' + AO3_DOMAIN
 AO3_LOGIN_URL = AO3_BASE_URL + '/users/login'
 AO3_MARK_READ_URL = AO3_BASE_URL + '/works/{}/mark_as_read'
-AO3_DOWNLOAD_URL = AO3_BASE_URL + '/downloads/{}/{}.{}?updated_at={}'
+AO3_DOWNLOAD_PATH = '/downloads/'
+AO3_DOWNLOAD_URL = AO3_BASE_URL + AO3_DOWNLOAD_PATH + '{}/{}.{}?updated_at={}'
 AO3_ID_SEARCH_URL = AO3_BASE_URL + '/works/search?{}'
 AO3_ID_SEARCH_PARAM = 'work_search[query]'
 AO3_ID_SEARCH_QUERY = 'id:({})'

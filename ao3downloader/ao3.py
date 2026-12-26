@@ -14,7 +14,12 @@ from ao3downloader.repo import Repository
 
 
 class WorkListings:
-    """Generates synthetic work listing pages based on work ids, for more efficient metadata lookups."""
+    """Generates synthetic work listing pages based on work ids, for more efficient metadata lookups.
+
+    Works are looked up lazily and in batches: no requests are made until a listing is asked
+    for, and that request also covers the works that come next in the list of links. Only the 
+    most recent batch is kept, so listings should be asked for in the same order as the links 
+    were given. A work requested after a later batch has replaced its batch gets no listing."""
 
     def __init__(
             self,
@@ -30,7 +35,8 @@ class WorkListings:
 
 
     def get(self, link: str) -> BeautifulSoup | None:
-        """Get a listing page that was requested for this work, or None if there isn't one."""
+        """Get the listing page that this work was looked up on, or None if there isn't one.
+        If the work has not been looked up yet, this requests the batch of works starting with it."""
 
         worknum = self.get_work_number(link)
         if not worknum: return None
@@ -73,24 +79,30 @@ class Ao3:
         self.debug = fileops.get_ini_value_boolean(strings.INI_DEBUG_LOGGING, False)
         self.workskins = fileops.get_ini_value_boolean(strings.INI_LOG_WORKSKINS, False)
         self.id_search = fileops.get_ini_value_boolean(strings.INI_USE_ID_SEARCH, True)
+        self.id_search_skipped = False
+        self.pattern = fileops.get_ini_value(strings.INI_NAME_PATTERN, strings.INI_DEFAULT_NAME_PATTERN)
+        self.maximum = fileops.get_ini_value_integer(strings.INI_NAME_LENGTH, strings.INI_DEFAULT_NAME_LENGTH)
+        self.blurb_downloads = self.can_download_from_blurb()
 
 
-    def download(self, link: str, visited: list[str] | None = None, listing_soup: BeautifulSoup | None = None) -> None:
+    def download(self, link: str, visited: list[str] | None = None, listings: WorkListings | None = None) -> None:
 
         log = {}
         if visited is None: visited = []
 
         try:
+            listing_soup = self.get_download_listing(listings, link, visited)
             self.download_recursive(link, log, visited, listing_soup)
         except Exception as e:
             self.log_error(log, e)
 
 
-    def update(self, link: str, chapters: str, listing_soup: BeautifulSoup | None = None) -> None:
+    def update(self, link: str, chapters: str, listings: WorkListings | None = None) -> None:
 
         log = {}
 
         try:
+            listing_soup = None if listings is None else listings.get(link)
             self.update_work(link, log, chapters, listing_soup)
         except Exception as e:
             self.log_error(log, e)
@@ -165,7 +177,7 @@ class Ao3:
                     total_pages = parse_soup.get_total_pages(thesoup)
                 urls = parse_soup.get_work_and_series_urls(thesoup, include_series)
                 blurbless = parse_soup.get_work_urls_without_blurbs(thesoup, urls) if metadata else []
-                listings = self.metadata_listings(blurbless, links_list)
+                listings = self.work_listings(blurbless, links_list, required=True)
                 for url in urls:
                     listing = listings.get(url)
                     self.get_work_links_recursive(links_list, url, visited_series, metadata, thesoup if listing is None else listing)
@@ -204,9 +216,10 @@ class Ao3:
                 if total_pages is None:
                     total_pages = parse_soup.get_total_pages(thesoup)
                 urls = parse_soup.get_work_and_series_urls(thesoup, include_series)
-                listings = self.download_listings(parse_soup.get_work_urls_without_blurbs(thesoup, urls), visited)
+                blurbless = parse_soup.get_work_urls_without_blurbs(thesoup, urls)
+                listings = self.work_listings(blurbless, visited)
                 for url in urls:
-                    listing = listings.get(url)
+                    listing = self.get_download_listing(listings, url, visited)
                     self.download_recursive(url, log, visited, thesoup if listing is None else listing)
                 if not self.mark:
                     pagenum = parse_text.get_page_number(link)
@@ -315,24 +328,20 @@ class Ao3:
             if self.try_download_from_blurb(work_url, log, listing_soup): return
             work_soup = self.get_work_soup(work_url)
 
-        thesoup = work_soup
-
-        pattern = self.fileops.get_ini_value(strings.INI_NAME_PATTERN, strings.INI_DEFAULT_NAME_PATTERN)
-        maximum = self.fileops.get_ini_value_integer(strings.INI_NAME_LENGTH, strings.INI_DEFAULT_NAME_LENGTH)
-        title = parse_soup.get_title(thesoup, work_url, pattern)
-        filename = parse_text.get_valid_filename(title, maximum)
+        title = parse_soup.get_title(work_soup, work_url, self.pattern)
+        filename = parse_text.get_valid_filename(title, self.maximum)
         log['title'] = title
-        if self.workskins: log['workskin'] = parse_soup.has_custom_skin(thesoup)
+        if self.workskins: log['workskin'] = parse_soup.has_custom_skin(work_soup)
 
         for filetype in self.filetypes:
-            link = parse_soup.get_download_link(thesoup, filetype)
+            link = parse_soup.get_download_link(work_soup, filetype)
             response = self.repo.get_book(link)
             filetype = parse_text.get_file_type(filetype)
             self.fileops.save_bytes(filename + filetype, response)
 
         if self.images:
             counter = 0
-            imagelinks = parse_soup.get_image_links(thesoup)
+            imagelinks = parse_soup.get_image_links(work_soup)
             for img in imagelinks:
                 if str.startswith(img, '/'): continue
                 try:
@@ -348,16 +357,14 @@ class Ao3:
                         'img': img, 'error': str(e), 'stacktrace': traceback.format_exc()})
 
         if self.mark:
-            self.repo.mark_work_as_read(thesoup, work_url)
+            self.repo.mark_work_as_read(work_soup, work_url)
 
 
     def try_download_from_blurb(self, work_url: str, log: dict, listing_soup: BeautifulSoup | None) -> bool:
         """Download a work using links constructed from listing blurb data. Returns False if this isn't possible."""
 
         if listing_soup is None: return False # no listing available
-        if not self.can_download_from_blurb(): return False
-
-        pattern = self.fileops.get_ini_value(strings.INI_NAME_PATTERN, strings.INI_DEFAULT_NAME_PATTERN)
+        if not self.blurb_downloads: return False
 
         # make sure the blurb is actually available
         blurb = parse_soup.get_work_blurb(listing_soup, work_url)
@@ -368,14 +375,13 @@ class Ao3:
         if updated is None: return False
 
         # recreate ao3's downloaded file name to use in the download link
-        metadata = parse_soup.get_work_metadata_from_blurb(blurb, work_url)
+        metadata = parse_soup.get_filename_metadata_from_blurb(blurb, work_url)
 
         ao3_name = parse_text.get_download_slug(metadata['title'], metadata['worknum'])
 
         # construct our own file name to use when saving the file locally
-        maximum = self.fileops.get_ini_value_integer(strings.INI_NAME_LENGTH, strings.INI_DEFAULT_NAME_LENGTH)
-        title = parse_text.get_title_from_metadata(metadata, pattern)
-        filename = parse_text.get_valid_filename(title, maximum)
+        title = parse_text.get_title_from_metadata(metadata, self.pattern)
+        filename = parse_text.get_valid_filename(title, self.maximum)
 
         for filetype in self.filetypes:
             link = parse_text.get_download_url(metadata['worknum'], ao3_name, filetype, updated)
@@ -397,36 +403,37 @@ class Ao3:
         if self.mark: return False # mark as read requires a csrf token from the work page
 
         # some filename patterns require visiting the work page
-        pattern = self.fileops.get_ini_value(strings.INI_NAME_PATTERN, strings.INI_DEFAULT_NAME_PATTERN)
-        if any(f'{{{token}}}' in pattern for token in strings.AO3_WORK_PAGE_ONLY_TOKENS): return False
+        if any(f'{{{token}}}' in self.pattern for token in strings.AO3_WORK_PAGE_ONLY_TOKENS): return False
 
         return True
 
 
-    def work_listings(self, links: Iterable[str], skip: Collection[str] = ()) -> WorkListings:
-        """Prepare a synthetic work listing generator from the given work links, for callers
-        that can fall back to the work pages for any works that don't get a listing."""
+    def work_listings(self, links: Iterable[str], skip: Collection[str] = (), required: bool = False) -> WorkListings:
+        """Prepare a synthetic work listing generator from the given work links. Nothing is
+        requested from ao3 until a listing is asked for.
 
-        return WorkListings(self.get_optional_id_search_soup, links, skip)
+        By default the listings are an optimization for callers that can fall back to the work
+        pages: a lookup is skipped when it would not save any requests, and abandoned when it takes
+        longer than the work pages would. Set required to True if there is no other way of getting
+        the information in the blurbs, so that every work is looked up with the normal retry rules."""
+
+        fetch = self.get_id_search_soup if required else self.get_optional_id_search_soup
+        return WorkListings(fetch, links, skip)
 
 
-    def download_listings(self, links: Iterable[str], skip: Collection[str] = ()) -> WorkListings:
-        """Prepare a synthetic work listing generator from the given work links,
-        or an empty generator if the current run cannot make use of work blurbs."""
+    def get_download_listing(self, listings: WorkListings | None, link: str, visited: list[str]) -> BeautifulSoup | None:
+        """Get the listing page to download a work from, or None if there is no use for one:
+        the current run cannot download from blurbs, or the work was already visited (so its
+        download is about to be skipped)."""
 
-        return self.work_listings(links if self.can_download_from_blurb() else [], skip)
-
-
-    def metadata_listings(self, links: Iterable[str], skip: Collection[str] = ()) -> WorkListings:
-        """Prepare a synthetic work listing generator from the given work links, for callers
-        that have no other way of getting the information in the blurbs."""
-
-        return WorkListings(self.get_id_search_soup, links, skip)
+        if listings is None or not self.blurb_downloads or link in visited: return None
+        return listings.get(link)
 
 
     def get_optional_id_search_soup(self, worknums: list[str]) -> BeautifulSoup | None:
-        """Get a listing page for a set of works that could be looked up individually instead. The search
-        is then only worth as much time (and as many requests) as looking them up individually would cost."""
+        """Get a listing page for a set of works that could be looked up individually instead.
+        Returns nothing if fetching the listing page takes longer than about how long it would
+        take to look up the given number work pages individually."""
 
         if len(worknums) < strings.AO3_ID_SEARCH_MIN_BATCH_SIZE: return None
         return self.get_id_search_soup(worknums, len(worknums) * strings.AO3_ID_SEARCH_SECONDS_PER_WORK)
@@ -449,28 +456,26 @@ class Ao3:
         except exceptions.IdSearchException as e:
             # ao3 answered, but not with search results; turn off id search for the rest of the run
             self.id_search = False
-            self.report_id_search_failure(link, strings.INFO_ID_SEARCH_FAILED, e)
+            print(strings.INFO_ID_SEARCH_FAILED)
+            self.log_id_search_failure(link, strings.INFO_ID_SEARCH_FAILED, e)
         except Exception as e:
-            # ao3 may just be overloaded right now; skip id search only for this batch
-            self.report_id_search_failure(link, strings.INFO_ID_SEARCH_SKIPPED.format(len(worknums)), e)
+            # ao3 may just be overloaded right now; skip id search only for this batch.
+            # only prints once per download, to reduce terminal noise during slow runs.
+            message = strings.INFO_ID_SEARCH_SKIPPED.format(len(worknums))
+            if not self.id_search_skipped: print(message)
+            self.id_search_skipped = True
+            self.log_id_search_failure(link, message, e)
 
         return None
-
-
-    def report_id_search_failure(self, link: str, message: str, error: Exception) -> None:
-        print(message)
-        self.fileops.write_log({
-            'link': link, 'message': message, 'error': str(error),
-            'stacktrace': ''.join(traceback.TracebackException.from_exception(error).format())})
 
 
     def is_download_response(self, response: requests.Response, filetype: str) -> bool:
         """Check that the response to a constructed download link contains the requested file."""
 
         if response.status_code != 200: return False
-        if '/downloads/' not in response.url: return False
+        if strings.AO3_DOWNLOAD_PATH not in response.url: return False
         content_type = str(response.headers.get('Content-Type', '')).lower()
-        if filetype != 'HTML' and content_type.startswith('text/html'): return False
+        if filetype != strings.AO3_HTML_DOWNLOAD_TYPE and content_type.startswith('text/html'): return False
         return True
 
 
@@ -494,4 +499,14 @@ class Ao3:
         log['success'] = False
         if not isinstance(exception, exceptions.Ao3DownloaderException):
             log['stacktrace'] = ''.join(traceback.TracebackException.from_exception(exception).format())
+        self.fileops.write_log(log)
+
+
+    def log_id_search_failure(self, link: str, message: str, error: Exception) -> None:
+        """Record a failed id search in the log file. The entry is not marked as unsuccessful,
+        because that would make it look like a failed download to the rest of the script."""
+
+        log = {'link': link, 'message': message, 'error': str(error)}
+        if not isinstance(error, exceptions.Ao3DownloaderException):
+            log['stacktrace'] = ''.join(traceback.TracebackException.from_exception(error).format())
         self.fileops.write_log(log)

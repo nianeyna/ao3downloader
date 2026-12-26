@@ -41,7 +41,7 @@ def action():
 
         ao3 = Ao3(repo, fileops, filetypes, None, True, images)
 
-        listings = ao3.download_listings(item['href'] for item in bookmarks)
+        listings = ao3.work_listings(item['href'] for item in bookmarks)
 
         for item in tqdm(bookmarks):
-            ao3.download(item['href'], listing_soup=listings.get(item['href']))
+            ao3.download(item['href'], listings=listings)

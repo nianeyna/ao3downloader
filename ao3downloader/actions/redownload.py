@@ -63,7 +63,7 @@ def action():
 
         ao3 = Ao3(repo, fileops, newtypes, None, False, images)
 
-        listings = ao3.download_listings(urls)
+        listings = ao3.work_listings(urls)
 
         for url in tqdm(urls):
-            ao3.download(url, listing_soup=listings.get(url))
+            ao3.download(url, listings=listings)

@@ -344,8 +344,8 @@ def test_my_request_429_backoff_debug_log_reports_attempt_and_delay(mock_repo, f
 
     messages = [entry['message'] for entry in _read_log(fake_fileops)]
     assert messages[:2] == [
-        strings.MESSAGE_TMR_RETRY.format('GET', 1, mock_repo.get_tmr_delay(0)),
-        strings.MESSAGE_TMR_RETRY.format('GET', 2, mock_repo.get_tmr_delay(1))]
+        strings.MESSAGE_TOO_MANY_REQUESTS_RETRY.format('GET', 1, mock_repo.get_tmr_delay(0)),
+        strings.MESSAGE_TOO_MANY_REQUESTS_RETRY.format('GET', 2, mock_repo.get_tmr_delay(1))]
 
 
 @pytest.mark.parametrize('count, expected_announcements', [
@@ -365,7 +365,7 @@ def test_my_request_429_backoff_is_only_announced_at_max_delay(mock_repo, capsys
 
     out = capsys.readouterr().out
     # only the first line is compared because the rest of the announcement is timestamps
-    announcement = strings.MESSAGE_TMR_BACKOFF.splitlines()[0].format(mock_repo.tmr_max_delay)
+    announcement = strings.MESSAGE_TOO_MANY_REQUESTS_BACKOFF.splitlines()[0].format(mock_repo.tmr_max_delay)
     assert out.count(announcement) == expected_announcements
     assert out.count(strings.MESSAGE_RESUMING) == expected_announcements
     assert (out == '') == (expected_announcements == 0)

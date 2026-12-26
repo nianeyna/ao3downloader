@@ -20,7 +20,18 @@ Dislike reading? Go directly to either [Windows install](https://nianeyna.github
 
 **2026-11-22, regarding the 2026 outage:** Until the incident with ao3's emergency maintenance is *fully resolved* and the site returns to normal operation, ao3downloader will be minimally functional. Since ao3 is currently running in a degraded state, and the site prioritizes real users over bot traffic, ao3downloader's ability to interact with the ao3 servers is very limited and unreliable at this time. The amount of time necessary to change the code to adapt to these circumstances would be longer than it will take for the archive to return, so if downloads are not working for you, please be patient and wait until the website returns to full functionality before trying again, to minimize both your own frustration and that of ao3's hardworking volunteer team. Thank you all in advance for your patience.
 
-**2026-11-25:** Due to an update aimed at reducing the number of requests to ao3 per work downloaded, information about whether or not a work has a custom skin applied will no longer be logged by default. If you rely on that information, please edit your settings.ini file to turn the relevant log column back on.
+**2026-12-25:** I have pushed an update that should reduce the total number of requests to ao3 made by the downloader in most cases, as well as use more intelligent backoff intervals when ao3 requests a break. It's my hope that this will help make downloads during the ongoing maintenance less painful (though please understand that I will still not be directly addressing issues related to slowness and inconsistency until such a time as ao3's maintenance is fully concluded per [otw's status page](https://www.otwstatus.org/)). As part of this update, I have made several subtle behavioral changes to the script, namely:
+
+- If your '<!--CHECK-->FileNamePattern<!--INI_NAME_PATTERN-->' includes the `{updated}` token, oneshots (works with a chapter count of 1/1) will use their published date as the updated date in the filename. Previously that token was left blank for those works.
+- If you choose to save work metadata when using the option '<!--CHECK-->get all work links from an ao3 listing (saves links only)<!--ACTION_DESCRIPTION_LINKS_ONLY-->', the 'categories' column will now be empty for works that have no category. Previously it contained the text 'No category'.
+- Information about whether or not a work has a custom skin applied will no longer be logged by default. If you rely on that information, please set '<!--CHECK-->LogCustomWorkSkins<!--INI_LOG_WORKSKINS-->' to true in your <!--CHECK-->settings.ini<!--INI_FILE_NAME--> file to turn that log column back on.
+
+Please also be aware that the request count optimization will not apply in the following scenarios:
+
+- You have '<!--CHECK-->LogCustomWorkSkins<!--INI_LOG_WORKSKINS-->' set to true in <!--CHECK-->settings.ini<!--INI_FILE_NAME-->
+- You have `{published}` or `{updated}` in your '<!--CHECK-->FileNamePattern<!--INI_NAME_PATTERN-->' in <!--CHECK-->settings.ini<!--INI_FILE_NAME-->
+- You have chosen to '<!--CHECK-->download embedded images<!--AO3_PROMPT_IMAGES-->' during a download
+- You are using the option '<!--CHECK-->download marked for later list and mark all as read<!--ACTION_DESCRIPTION_MARKED_FOR_LATER-->'
 
 ## Instructions
 

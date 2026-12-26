@@ -24,7 +24,7 @@ def action():
         print(strings.AO3_INFO_DOWNLOADING)
 
         ao3 = Ao3(repo, fileops, filetypes, 0, True, images)
-        listings = ao3.download_listings(links, visited)
+        listings = ao3.work_listings(links, visited)
 
         for link in tqdm(links):
-            ao3.download(link, visited, None if link in visited else listings.get(link))
+            ao3.download(link, visited, listings)

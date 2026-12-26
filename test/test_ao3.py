@@ -30,6 +30,7 @@ def make_ao3(
     debug: bool = False,
     workskins: bool = False,
     id_search: bool = False,
+    pattern: str | None = None,
 ) -> tuple[Ao3, MagicMock, MagicMock]:
     """Create an Ao3 instance with mocked dependencies.
     Returns (ao3, repo_mock, fileops_mock).
@@ -40,8 +41,9 @@ def make_ao3(
     ini_booleans = {strings.INI_DEBUG_LOGGING: debug, strings.INI_LOG_WORKSKINS: workskins,
                     strings.INI_USE_ID_SEARCH: id_search}
     fileops.get_ini_value_boolean.side_effect = lambda key, fallback: ini_booleans.get(key, fallback)
-    # return the default value for other ini reads (e.g. filename pattern and length)
-    fileops.get_ini_value.side_effect = lambda key, fallback, raw=False: fallback
+    # return the default value for other ini reads (e.g. filename length)
+    fileops.get_ini_value.side_effect = (
+        lambda key, fallback, raw=False: pattern if pattern and key == strings.INI_NAME_PATTERN else fallback)
     fileops.get_ini_value_integer.side_effect = lambda key, fallback: fallback
     ao3 = Ao3(repo=repo, fileops=fileops, filetypes=filetypes or ['EPUB'],
               pages=pages, series=series, images=images, mark=mark)
@@ -396,11 +398,8 @@ def test_try_download_from_blurb_no_timestamp_falls_back_to_work_page() -> None:
 @pytest.mark.parametrize('token', strings.AO3_WORK_PAGE_ONLY_TOKENS)
 def test_try_download_from_blurb_work_page_only_token_falls_back_to_work_page(token: str) -> None:
     """Filename patterns using tokens that blurbs can't reliably provide require the work page."""
-    ao3, repo, fileops = make_ao3()
+    ao3, repo, _ = make_ao3(pattern=f'{{worknum}} {{{token}}}')
     repo.get_book.return_value = b'content'
-    pattern = f'{{worknum}} {{{token}}}'
-    fileops.get_ini_value.side_effect = (
-        lambda key, fallback, raw=False: pattern if key == strings.INI_NAME_PATTERN else fallback)
 
     with try_download_patches():
         ao3.try_download(WORK_URL, {}, get_blurb_listing_soup())
@@ -471,7 +470,7 @@ def test_try_download_from_blurb_partial_save_falls_back_to_work_page() -> None:
 
 def test_download_work_success_logs() -> None:
     ao3, _, fileops = make_ao3()
-    with patch.object(Ao3, 'try_download'):
+    with patch.object(Ao3, Ao3.try_download.__name__):
         log: dict[str, object] = {}
         ao3.download_work(WORK_URL, log)
 
@@ -781,11 +780,10 @@ def test_download_recursive_listing_passes_listing_soup_to_works() -> None:
          patch('ao3downloader.parse_soup.get_total_pages', return_value=None), \
          patch('ao3downloader.parse_soup.get_work_and_series_urls', return_value=[work1]), \
          patch('ao3downloader.parse_text.get_page_number', return_value=1), \
-         patch.object(Ao3, 'download_work') as mock_dl:
+         patch.object(Ao3, Ao3.download_work.__name__) as mock_dl:
         ao3.download_recursive(LISTING_URL, {}, [])
 
-    assert mock_dl.call_args is not None
-    assert mock_dl.call_args[0][2] is listing_soup
+    mock_dl.assert_called_once_with(work1, {}, listing_soup)
 
 
 def test_download_recursive_mark_mode_breaks_on_none() -> None:
@@ -857,15 +855,14 @@ def test_download_series_passes_series_soup_to_works() -> None:
     series_soup = MagicMock()
     repo.get_soup.return_value = series_soup
 
-    with patch.object(Ao3, 'proceed', side_effect=lambda soup: soup), \
+    with patch.object(Ao3, Ao3.proceed.__name__, side_effect=lambda soup: soup), \
          patch('ao3downloader.parse_soup.get_total_pages', return_value=None), \
          patch('ao3downloader.parse_soup.get_work_urls', return_value=[work1]), \
          patch('ao3downloader.parse_text.get_page_number', return_value=1), \
-         patch.object(Ao3, 'download_recursive') as mock_dr:
+         patch.object(Ao3, Ao3.download_recursive.__name__) as mock_dr:
         ao3.download_series(SERIES_URL, {}, [])
 
-    assert mock_dr.call_args is not None
-    assert mock_dr.call_args[0][3] is series_soup
+    mock_dr.assert_called_once_with(work1, {}, [], series_soup)
 
 
 def test_download_series_exception_logs_with_series_link() -> None:
@@ -914,13 +911,14 @@ def test_download_catches_exception() -> None:
     assert log['success'] is False
 
 
-def test_update_passes_chapters_and_listing() -> None:
-    ao3, _, _ = make_ao3()
-    listing_soup = get_blurb_listing_soup()
+def test_update_passes_chapters_and_looked_up_listing() -> None:
+    ao3, repo, _ = make_ao3(id_search=True)
+    repo.get_soup.return_value = get_search_soup()
+    listings = ao3.work_listings([WORK_URL], required=True)
     with patch.object(Ao3, Ao3.update_work.__name__) as mock_uw:
-        ao3.update(WORK_URL, '5', listing_soup)
+        ao3.update(WORK_URL, '5', listings)
 
-    mock_uw.assert_called_once_with(WORK_URL, {}, '5', listing_soup)
+    mock_uw.assert_called_once_with(WORK_URL, {}, '5', repo.get_soup.return_value)
 
 
 def test_update_catches_exception() -> None:
@@ -1160,7 +1158,38 @@ def test_work_listings_failed_search_only_affects_its_own_batch(capsys: pytest.C
     assert log['error'] == 'too slow'
     # only downloads are marked as successful or not - other parts of the script use that to pick out works
     assert 'success' not in log
+    # running out of time is an expected outcome, not something that needs a stacktrace to explain
+    assert 'stacktrace' not in log
     assert log['message'] in capsys.readouterr().out
+
+
+def test_work_listings_failed_searches_are_only_announced_once(capsys: pytest.CaptureFixture[str]) -> None:
+    """While ao3 is struggling every batch can fail, and repeating the message each time helps nobody."""
+    ao3, repo, fileops = make_ao3(id_search=True)
+    size = strings.AO3_ID_SEARCH_BATCH_SIZE
+    repo.get_soup.side_effect = exceptions.OutOfTimeException('too slow')
+    worknums = list(range(1, size * 3 + 1))
+
+    listings = ao3.work_listings([work_link(x) for x in worknums])
+    for worknum in worknums: listings.get(work_link(worknum))
+
+    message = strings.INFO_ID_SEARCH_SKIPPED.format(size)
+    out = capsys.readouterr().out
+    assert out.count(message) == 1
+    assert out.count(strings.INFO_ID_SEARCH_SKIPPED_ONCE) == 1
+    # every failure still goes in the log
+    assert [call.args[0]['message'] for call in fileops.write_log.call_args_list] == [message] * 3
+
+
+def test_work_listings_unexpected_search_error_is_logged_with_stacktrace() -> None:
+    ao3, repo, fileops = make_ao3(id_search=True)
+    repo.get_soup.side_effect = ValueError('boom')
+
+    ao3.work_listings([work_link(1), work_link(2)]).get(work_link(1))
+
+    log = fileops.write_log.call_args[0][0]
+    assert log['error'] == 'boom'
+    assert ValueError.__name__ in log['stacktrace']
 
 
 @pytest.mark.parametrize('count', [2, strings.AO3_ID_SEARCH_BATCH_SIZE])
@@ -1190,12 +1219,12 @@ def test_work_listings_single_work_is_not_looked_up() -> None:
     assert results == [repo.get_soup.return_value] * size + [None]
 
 
-def test_metadata_listings_lookup_is_not_limited() -> None:
+def test_work_listings_required_lookup_is_not_limited() -> None:
     """With no other source for the blurb, even one work is looked up, with the normal retry rules."""
     ao3, repo, _ = make_ao3(id_search=True)
     repo.get_soup.return_value = get_search_soup()
 
-    result = ao3.metadata_listings([work_link(1)]).get(work_link(1))
+    result = ao3.work_listings([work_link(1)], required=True).get(work_link(1))
 
     assert result is repo.get_soup.return_value
     repo.get_soup.assert_called_once_with(parse_text.get_id_search_url(['1']), None)
@@ -1225,23 +1254,44 @@ def test_work_listings_stops_searching_after_a_response_without_results(page_htm
     {'images': True},
     {'mark': True},
 ], ids=['workskins enabled', 'images enabled', 'mark enabled'])
-def test_download_listings_looks_nothing_up_when_work_page_is_required(ao3_kwargs: dict) -> None:
+def test_download_looks_nothing_up_when_work_page_is_required(ao3_kwargs: dict) -> None:
     ao3, repo, _ = make_ao3(id_search=True, **ao3_kwargs)
     repo.get_soup.return_value = get_search_soup()
-
     links = [work_link(1), work_link(2)]
+    listings = ao3.work_listings(links)
 
-    assert ao3.download_listings(links).get(work_link(1)) is None
+    with patch.object(Ao3, Ao3.download_work.__name__) as mock_dl:
+        ao3.download(links[0], listings=listings)
+
     repo.get_soup.assert_not_called()
+    mock_dl.assert_called_once_with(links[0], {}, None)
     # the blurbs are still useful for other things
-    assert ao3.work_listings(links).get(work_link(1)) is repo.get_soup.return_value
+    assert listings.get(links[0]) is repo.get_soup.return_value
 
 
-def test_download_listings_looks_works_up_when_blurbs_can_be_downloaded_from() -> None:
+def test_download_looks_works_up_when_blurbs_can_be_downloaded_from() -> None:
     ao3, repo, _ = make_ao3(id_search=True)
     repo.get_soup.return_value = get_search_soup()
+    links = [work_link(1), work_link(2)]
 
-    assert ao3.download_listings([work_link(1), work_link(2)]).get(work_link(1)) is repo.get_soup.return_value
+    with patch.object(Ao3, Ao3.download_work.__name__) as mock_dl:
+        ao3.download(links[0], listings=ao3.work_listings(links))
+
+    mock_dl.assert_called_once_with(links[0], {}, repo.get_soup.return_value)
+
+
+def test_download_does_not_look_up_visited_works() -> None:
+    """A work that was visited after the listings were prepared is about to be skipped,
+    so there is nothing to gain from looking it up."""
+    ao3, repo, _ = make_ao3(id_search=True)
+    links = [work_link(1), work_link(2)]
+    listings = ao3.work_listings(links)
+
+    with patch.object(Ao3, Ao3.download_work.__name__) as mock_dl:
+        ao3.download(links[0], [links[0]], listings)
+
+    repo.get_soup.assert_not_called()
+    mock_dl.assert_not_called()
 
 # endregion
 
@@ -1290,7 +1340,7 @@ def test_download_recursive_blurbless_page_skips_visited_works() -> None:
     third_work = '<dt><a href="/works/789">Third Work</a></dt></dl>'
     serve_pages(repo, BLURBLESS_PAGE_HTML.replace('</dl>', third_work))
 
-    with patch.object(Ao3, 'download_work'):
+    with patch.object(Ao3, Ao3.download_work.__name__):
         ao3.download_recursive(SUBSCRIPTIONS_URL, {}, [OTHER_WORK_URL])
 
     assert get_searched_worknums(repo) == [[123, 789]]
@@ -1300,7 +1350,7 @@ def test_download_recursive_page_with_blurbs_is_not_looked_up() -> None:
     ao3, repo, _ = make_ao3(id_search=True)
     serve_pages(repo, BLURB_LISTING_HTML)
 
-    with patch.object(Ao3, 'download_work') as mock_dl:
+    with patch.object(Ao3, Ao3.download_work.__name__) as mock_dl:
         ao3.download_recursive(LISTING_URL, {}, [])
 
     assert get_searched_worknums(repo) == []
@@ -1311,7 +1361,7 @@ def test_download_recursive_blurbless_page_not_looked_up_when_work_page_is_requi
     ao3, repo, _ = make_ao3(id_search=True, images=True)
     serve_pages(repo, BLURBLESS_PAGE_HTML)
 
-    with patch.object(Ao3, 'download_work') as mock_dl:
+    with patch.object(Ao3, Ao3.download_work.__name__) as mock_dl:
         ao3.download_recursive(SUBSCRIPTIONS_URL, {}, [])
 
     assert get_searched_worknums(repo) == []

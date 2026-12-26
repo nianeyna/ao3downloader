@@ -295,11 +295,14 @@ def get_blurb_category(blurb: Tag) -> str:
 
 
 def get_work_metadata_from_list(soup: BeautifulSoup, link: str) -> dict:
+    """Get the metadata that is saved alongside a work link when generating a list of links,
+    from the work's blurb on a listing page. Not to be confused with the metadata used to
+    name downloaded files (see get_filename_metadata_from_blurb)."""
+
     metadata = {}
     try:
-        worknum = parse_text.get_work_number(link)
-        blurb = soup.find('li', class_=f'work-{worknum}')
-        if not isinstance(blurb, Tag):
+        blurb = get_work_blurb(soup, link)
+        if blurb is None:
             metadata['error'] = strings.ERROR_WORK_BLURB
             return metadata
         metadata['title'] = blurb.select('h4.heading a')[0].get_text()
@@ -361,8 +364,11 @@ def get_blurb_updated_timestamp(blurb: Tag) -> str | None:
     return None
 
 
-def get_work_metadata_from_blurb(blurb: Tag, link: str) -> dict:
-    """Get work metadata from a listing blurb."""
+def get_filename_metadata_from_blurb(blurb: Tag, link: str) -> dict:
+    """Get the metadata used to name a downloaded file from a listing blurb. The keys and values
+    have to match get_work_metadata_from_work, so that a work gets the same file name whichever
+    of the two it was downloaded from. The tokens that blurbs can't provide are listed in
+    strings.AO3_WORK_PAGE_ONLY_TOKENS."""
 
     metadata = {}
     metadata['worknum'] = parse_text.get_work_number(link)

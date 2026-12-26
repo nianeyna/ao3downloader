@@ -438,7 +438,7 @@ def _work_blurb(fixture_soup, fixture: str, worknum: str):
 
 def _blurb_metadata(fixture_soup, fixture: str, worknum: str) -> dict:
     blurb = _work_blurb(fixture_soup, fixture, worknum)
-    return parse_soup.get_work_metadata_from_blurb(blurb, f'https://archiveofourown.org/works/{worknum}')
+    return parse_soup.get_filename_metadata_from_blurb(blurb, f'https://archiveofourown.org/works/{worknum}')
 
 
 def test_get_work_blurb_finds_the_requested_blurb(fixture_soup):
@@ -474,12 +474,7 @@ ID_SEARCH_WORKNUMS = ['218676', '334557'] # the works that dev/refresh_fixtures.
 
 # these tests are a canary for looking works up by id: if ao3 changes how the search
 # query is interpreted, or what the results contain, the refreshed fixture fails here
-id_search_fixture = pytest.mark.skipif(
-    not os.path.exists(os.path.join(FIXTURES_DIR, ID_SEARCH_FIXTURE + '.html')),
-    reason=f'run dev/refresh_fixtures.py --only-new to download the {ID_SEARCH_FIXTURE} fixture')
 
-
-@id_search_fixture
 def test_work_id_search_returns_only_the_requested_works(fixture_soup):
     soup = fixture_soup(ID_SEARCH_FIXTURE)
     urls = parse_soup.get_work_urls(soup)
@@ -489,7 +484,6 @@ def test_work_id_search_returns_only_the_requested_works(fixture_soup):
     assert sorted(urls) == sorted(parse_soup.get_full_work_url(f'/works/{x}') for x in ID_SEARCH_WORKNUMS)
 
 
-@id_search_fixture
 @pytest.mark.parametrize('worknum', ID_SEARCH_WORKNUMS)
 def test_work_id_search_blurbs_can_be_downloaded_from(fixture_soup, worknum):
     blurb = _work_blurb(fixture_soup, ID_SEARCH_FIXTURE, worknum)
@@ -535,7 +529,7 @@ def test_get_blurb_updated_timestamp_ignores_visible_text():
 
 
 @pytest.mark.parametrize('fixture', ['bookmarks', 'markedForLaterList'])
-def test_get_work_metadata_from_blurb_matches_work_page(fixture_soup, fixture):
+def test_get_filename_metadata_from_blurb_matches_work_page(fixture_soup, fixture):
     # the two metadata sources must produce identical values so that filenames never
     # depend on which one was used - otherwise already-downloaded works would stop
     # being recognized. markedForLater is the work page for a work that also appears
@@ -549,9 +543,7 @@ def test_get_work_metadata_from_blurb_matches_work_page(fixture_soup, fixture):
     assert set(work_metadata) - set(blurb_metadata) == set(strings.AO3_WORK_PAGE_ONLY_TOKENS)
 
 
-@pytest.mark.skipif(not os.path.exists(os.path.join(FIXTURES_DIR, 'incompleteWorkPage.html')),
-                    reason='run dev/refresh_fixtures.py --only-new to download the incompleteWorkPage fixture')
-def test_get_work_metadata_from_blurb_matches_work_page_for_incomplete_work(fixture_soup):
+def test_get_filename_metadata_from_blurb_matches_work_page_for_incomplete_work(fixture_soup):
     # complements the test above, which covers a complete '1/1' work: 218676 is a chaptered wip
     link = 'https://archiveofourown.org/works/218676'
     work_metadata = parse_soup.get_work_metadata_from_work(fixture_soup('incompleteWorkPage'), link)
@@ -560,7 +552,7 @@ def test_get_work_metadata_from_blurb_matches_work_page_for_incomplete_work(fixt
     assert blurb_metadata == {key: work_metadata[key] for key in blurb_metadata}
 
 
-def test_get_work_metadata_from_blurb_no_category_matches_work_page(fixture_soup):
+def test_get_filename_metadata_from_blurb_no_category_matches_work_page(fixture_soup):
     # no fixture work without a category has both a blurb and a work page, so this
     # compares two different works: the blurb's 'No category' placeholder has to
     # come out the same as the work page, which leaves the category row out entirely
@@ -577,7 +569,7 @@ def test_get_work_metadata_from_list_no_category_is_blank(fixture_soup):
     assert _list_metadata(fixture_soup, 'bookmarks', '66326125')['categories'] != ''
 
 
-def test_get_work_metadata_from_blurb_multiple_series(fixture_soup):
+def test_get_filename_metadata_from_blurb_multiple_series(fixture_soup):
     result = _blurb_metadata(fixture_soup, 'bookmarks', '34816549')
 
     assert result['series_title'] == 'MXTX - Retellings, No Paths Are Bound + Extras'
@@ -591,7 +583,7 @@ def test_constructed_download_link_matches_work_page_link(fixture_soup):
     # changes to the download filename logic or the updated_at comment.
     link = 'https://archiveofourown.org/works/66326125'
     blurb = _work_blurb(fixture_soup, 'markedForLaterList', '66326125')
-    metadata = parse_soup.get_work_metadata_from_blurb(blurb, link)
+    metadata = parse_soup.get_filename_metadata_from_blurb(blurb, link)
     timestamp = parse_soup.get_blurb_updated_timestamp(blurb)
     assert timestamp is not None
     slug = parse_text.get_download_slug(metadata['title'], metadata['worknum'])

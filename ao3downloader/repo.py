@@ -138,30 +138,19 @@ class Repository:
                     continue
 
             if response.status_code == codes['too_many_requests']:
-                try:
-                    pause_time = int(response.headers['retry-after'])
-                except:
-                    pause_time = 0
-                waiting = pause_time if pause_time > 0 else self.get_tmr_delay(tmr_attempt)
+                requested = self.get_retry_after(response)
+                waiting = requested if requested else self.get_tmr_delay(tmr_attempt)
                 if out_of_time(waiting):
                     error = exceptions.OutOfTimeException(strings.ERROR_OUT_OF_TIME.format(max_seconds))
                     self.log_error(url, strings.ERROR_HTTP_REQUEST, error)
                     raise error
-                if pause_time <= 0:
-                    tmr_delay = waiting
+                if requested:
+                    self.pause(url, waiting, strings.MESSAGE_TOO_MANY_REQUESTS, announce=True, log=True)
+                else:
                     tmr_attempt += 1
-                    self.log_debug(url, strings.MESSAGE_TMR_RETRY.format(method, tmr_attempt, tmr_delay))
-                    announce = tmr_delay >= self.tmr_max_delay # only print once cap is reached
-                    if announce: print(self.pause_message(strings.MESSAGE_TMR_BACKOFF, tmr_delay))
-                    sleep(tmr_delay)
-                    if announce: print(strings.MESSAGE_RESUMING)
-                    continue
-                tmr_message = self.pause_message(strings.MESSAGE_TMR, pause_time)
-                self.log_debug(url, tmr_message)
-                print(tmr_message)
-                sleep(pause_time)
-                self.log_debug(url, strings.MESSAGE_RESUMING)
-                print(strings.MESSAGE_RESUMING)
+                    self.log_debug(url, strings.MESSAGE_TOO_MANY_REQUESTS_RETRY.format(method, tmr_attempt, waiting))
+                    # short backoff waits are silent. the user is only told once the delay reaches its cap
+                    self.pause(url, waiting, strings.MESSAGE_TOO_MANY_REQUESTS_BACKOFF, announce=waiting >= self.tmr_max_delay, log=False)
                 continue
 
             # this check follows the retry-after check because a cloudflare response that is also 
@@ -264,6 +253,26 @@ class Repository:
     @staticmethod
     def backoff(initial_delay: float, max_delay: float, attempt: int) -> float:
         return min(initial_delay * (2 ** attempt), max_delay)
+
+
+    @staticmethod
+    def get_retry_after(response: requests.Response) -> int:
+        """Get the number of seconds ao3 asked us to wait, or 0 if the response doesn't (usably) say."""
+        try:
+            return max(int(response.headers['retry-after']), 0)
+        except (KeyError, ValueError):
+            return 0
+
+
+    def pause(self, url: str, seconds: float, template: str, announce: bool, log: bool) -> None:
+        """Wait for the given number of seconds. The start and end of the pause are printed
+        if announce is set, and written to the debug log if log is set."""
+        message = self.pause_message(template, seconds)
+        if log: self.log_debug(url, message)
+        if announce: print(message)
+        sleep(seconds)
+        if log: self.log_debug(url, strings.MESSAGE_RESUMING)
+        if announce: print(strings.MESSAGE_RESUMING)
 
 
     @staticmethod
