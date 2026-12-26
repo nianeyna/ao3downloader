@@ -23,3 +23,6 @@ jobs:
 
       - name: run tests
         run: uv run python -m pytest test/ -v --cov=ao3downloader --cov-report=term-missing --cov-fail-under=60
+
+      - name: type check
+        run: uv run pyright

@@ -64,6 +64,7 @@ def test_process_file_epub_work_in_series_returns_series(path):
 def test_get_epub_preface_snapshot(snapshot):
     path = os.path.join(EBOOK_DIR, '23009290', 'current', 'epubTest.epub')
     xml = update.get_epub_preface(path)
+    assert xml is not None
     assert ET.tostring(xml, encoding='unicode') == snapshot
 
 

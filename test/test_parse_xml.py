@@ -24,6 +24,7 @@ def _load_epub_preface(epub_path: str) -> ET.Element:
         with zf.open('content.opf') as of:
             opf = ET.parse(of).getroot()
         preface_path = parse_xml.get_preface_path_epub(opf)
+        assert preface_path is not None
         with zf.open(preface_path) as pf:
             return ET.parse(pf).getroot()
 

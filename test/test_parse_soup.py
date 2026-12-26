@@ -481,7 +481,7 @@ def test_work_id_search_returns_only_the_requested_works(fixture_soup):
 
     # a page that stops being recognised turns the lookup off for the whole run
     assert parse_soup.is_work_search_results(soup)
-    assert sorted(urls) == sorted(parse_soup.get_full_work_url(f'/works/{x}') for x in ID_SEARCH_WORKNUMS)
+    assert sorted(urls) == sorted(filter(None, (parse_soup.get_full_work_url(f'/works/{x}') for x in ID_SEARCH_WORKNUMS)))
 
 
 @pytest.mark.parametrize('worknum', ID_SEARCH_WORKNUMS)

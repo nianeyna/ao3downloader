@@ -39,6 +39,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "pyright[nodejs]>=1.1.414",
     "pytest>=8.4.0",
     "pytest-cov>=6.2.1",
     "syrupy>=4.9.1",

@@ -624,7 +624,9 @@ def test_get_soup_returns_beautifulsoup(mock_repo):
     soup = mock_repo.get_soup(AO3_URL)
 
     assert isinstance(soup, BeautifulSoup)
-    assert soup.find('p').text == 'hello'
+    paragraph = soup.find('p')
+    assert paragraph is not None
+    assert paragraph.text == 'hello'
 
 
 def test_get_xml_returns_element(mock_repo):

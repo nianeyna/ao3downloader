@@ -960,7 +960,7 @@ def test_update_series_catches_exception() -> None:
 def test_get_work_links_returns_collected_links() -> None:
     ao3, _, _ = make_ao3()
     with patch.object(Ao3, 'get_work_links_recursive') as mock_rec:
-        def populate_links(links_list: dict[str, object], *args: object) -> None:
+        def populate_links(links_list: dict[str, dict | None], *args: object) -> None:
             links_list[WORK_URL] = None
         mock_rec.side_effect = populate_links
         result = ao3.get_work_links(LISTING_URL, False)
@@ -986,7 +986,7 @@ def test_get_work_links_recursive_listing_paginates() -> None:
     work1 = 'https://archiveofourown.org/works/111'
     work2 = 'https://archiveofourown.org/works/222'
     page2 = LISTING_URL + '?page=2'
-    links_list: dict[str, object] = {}
+    links_list: dict[str, dict | None] = {}
 
     with patch('ao3downloader.parse_text.is_work', side_effect=lambda url: '/works/' in url), \
          patch('ao3downloader.parse_text.is_series', return_value=False), \
@@ -1003,7 +1003,7 @@ def test_get_work_links_recursive_listing_paginates() -> None:
 
 def test_get_work_links_work_with_metadata() -> None:
     ao3, _, _ = make_ao3()
-    links_list: dict[str, object] = {}
+    links_list: dict[str, dict | None] = {}
     soup = MagicMock()
     metadata_dict = {'title': 'My Work', 'author': 'Author'}
 
@@ -1016,7 +1016,7 @@ def test_get_work_links_work_with_metadata() -> None:
 
 def test_get_work_links_work_without_metadata() -> None:
     ao3, _, _ = make_ao3()
-    links_list: dict[str, object] = {}
+    links_list: dict[str, dict | None] = {}
 
     with patch('ao3downloader.parse_text.is_work', return_value=True):
         ao3.get_work_links_recursive(links_list, WORK_URL, [], False)
@@ -1027,7 +1027,7 @@ def test_get_work_links_work_without_metadata() -> None:
 
 def test_get_work_links_duplicate_work_skipped() -> None:
     ao3, _, _ = make_ao3()
-    links_list: dict[str, object] = {WORK_URL: None}
+    links_list: dict[str, dict | None] = {WORK_URL: None}
 
     with patch('ao3downloader.parse_text.is_work', return_value=True), \
          patch('ao3downloader.parse_soup.get_work_metadata_from_list') as mock_meta:
@@ -1038,7 +1038,7 @@ def test_get_work_links_duplicate_work_skipped() -> None:
 
 def test_get_work_links_series_collects_works() -> None:
     ao3, _, _ = make_ao3()
-    links_list: dict[str, object] = {}
+    links_list: dict[str, dict | None] = {}
     work1 = 'https://archiveofourown.org/works/111'
     work2 = 'https://archiveofourown.org/works/222'
 
