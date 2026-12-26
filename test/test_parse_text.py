@@ -1,9 +1,11 @@
 import datetime
 import os
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 import ao3downloader.parse_text as parse_text
+from ao3downloader import strings
 
 
 # region normalize_path_input
@@ -84,7 +86,7 @@ def test_get_valid_filename_whitespace():
 
 
 def test_get_valid_filename_invalid_characters():
-    filename = ['invalid', 'filename<>:"\|?*.']
+    filename = ['invalid', r'filename<>:"\|?*.']
     result = parse_text.get_valid_filename(filename, 50)
     assert result == os.path.join('invalid', 'filename')
 
@@ -139,6 +141,91 @@ def test_get_pinboard_url_includes_token():
 ])
 def test_get_file_type_lowercases_and_prefixes_dot(filetype, expected):
     assert parse_text.get_file_type(filetype) == expected
+
+# endregion
+
+
+# region get_title_from_metadata
+
+def test_get_title_from_metadata_replaces_tokens() -> None:
+    metadata = {'worknum': '123', 'title': 'My Work', 'author': 'Someone'}
+    result = parse_text.get_title_from_metadata(metadata, '{worknum} {title} - {author}')
+    assert result == ['123 My Work - Someone']
+
+
+def test_get_title_from_metadata_splits_directories() -> None:
+    metadata = {'author': 'Someone', 'title': 'My Work'}
+    result = parse_text.get_title_from_metadata(metadata, '{author}/{title}')
+    assert result == ['Someone', 'My Work']
+
+
+def test_get_title_from_metadata_leaves_unknown_tokens() -> None:
+    result = parse_text.get_title_from_metadata({'title': 'My Work'}, '{title} {foo}')
+    assert result == ['My Work {foo}']
+
+# endregion
+
+
+# region get_download_slug
+
+@pytest.mark.parametrize('title, expected', [
+    ('so I open the window to hear sounds of people', 'so_I_open_the_window_to'),
+    ('My Aim Is Steady And True', 'My_Aim_Is_Steady_And'),
+    ('Permablocking Specific Tags - Site Skin', 'Permablocking_Specific'),
+    ('Being An Account of An Abduction, and Its Aftermath', 'Being_An_Account_of_An'),
+])
+def test_get_download_slug_matches_real_ao3_filenames(title: str, expected: str) -> None:
+    # titles of works in the test fixtures, paired with the filenames of the
+    # actual download links found on those work pages
+    assert parse_text.get_download_slug(title, '123') == expected
+
+
+@pytest.mark.parametrize('title, expected', [
+    ('héllo wörld', 'hello_world'), # transliterated to ascii
+    ('a &amp; b', 'a_b'), # html-entity-like sequences removed entirely
+    ('Tom & Jerry', 'Tom_Jerry'), # bare ampersand stripped, leftover spaces squashed
+    ('some-hyphens_and Under scores', 'some-hyphens_and_Under'), # hyphens and underscores kept
+    ('x' * 30, 'x' * 24), # hard cut when there is no word boundary
+    ('x' * 24, 'x' * 24), # exactly 24 characters is not truncated
+    ('abcdefghij klmnopqrstuvw x', 'abcdefghij_klmnopqrstuvw'), # cut at the boundary, space excluded
+])
+def test_get_download_slug_cleans_like_ao3(title: str, expected: str) -> None:
+    assert parse_text.get_download_slug(title, '123') == expected
+
+
+@pytest.mark.parametrize('title, expected', [
+    ('', 'Work_123'),
+    ('!!!', 'Work_123'), # cleans to nothing
+    ('ab', 'ab_Work_123'),
+])
+def test_get_download_slug_short_titles_fall_back_to_work_id(title: str, expected: str) -> None:
+    assert parse_text.get_download_slug(title, '123') == expected
+
+# endregion
+
+
+# region get_download_url
+
+def test_get_download_url_formats_link() -> None:
+    result = parse_text.get_download_url('123', 'My_Work', 'EPUB', '1700000000')
+    assert result == 'https://archiveofourown.org/downloads/123/My_Work.epub?updated_at=1700000000'
+
+# endregion
+
+
+# region get_id_search_url
+
+def test_get_id_search_url_searches_for_all_work_numbers() -> None:
+    result = parse_text.get_id_search_url(['111', '222', '333'])
+    parsed = urlparse(result)
+    assert result.startswith(strings.AO3_BASE_URL)
+    assert parsed.path == '/works/search'
+    assert parse_qs(parsed.query) == {'work_search[query]': ['id:(111 OR 222 OR 333)']}
+
+
+def test_get_id_search_url_is_not_mistaken_for_a_work_link() -> None:
+    """The search link is passed around alongside work links, and contains work numbers."""
+    assert not parse_text.is_work(parse_text.get_id_search_url(['111', '222']))
 
 # endregion
 
@@ -301,6 +388,18 @@ def test_get_current_chapters_multi_digit():
     text = 'Chapters: 42/100 Words: 5000'
     index = text.find('/')
     assert parse_text.get_current_chapters(text, index) == '42'
+
+
+@pytest.mark.parametrize('text, current, total', [
+    ('Chapters: 1,024/1,030 Words: 5000', '1024', '1030'),
+    ('Chapters: 5/? Words: 5000', '5', ''),
+], ids=['thousands separators', 'unknown total'])
+def test_get_chapters_keeps_only_digits(text, current, total):
+    # the counts are compared to each other and converted to numbers, so both have to be
+    # plain digits, and an unknown total has to differ from every possible current count
+    index = text.find('/')
+    assert parse_text.get_current_chapters(text, index) == current
+    assert parse_text.get_total_chapters(text, index) == total
 
 
 def test_get_current_chapters_handles_index_0():

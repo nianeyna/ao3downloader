@@ -51,3 +51,11 @@ class PdfParsingException(Ao3DownloaderException):
 
 class SeriesLinkException(Ao3DownloaderException):
     pass
+
+
+class IdSearchException(Ao3DownloaderException):
+    pass
+
+
+class OutOfTimeException(Ao3DownloaderException):
+    pass

@@ -3,7 +3,7 @@
 import datetime
 import traceback
 import xml.etree.ElementTree as ET
-from time import sleep
+from time import monotonic, sleep
 
 import requests
 from bs4 import BeautifulSoup
@@ -21,6 +21,12 @@ class Repository:
     retry_statuses = frozenset([500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530])
     retry_initial_delay = 0.1
     retry_max_delay = 30
+
+    # backoff for a 429 that does not say how long to wait (tmr = too many requests).
+    # in testing these cleared within a few seconds, but retries sooner than about half
+    # a second were mostly rejected again. the maximum is an arbitrary but polite ceiling.
+    tmr_initial_delay = 2
+    tmr_max_delay = 60
 
 
     def __init__(self, fileops: FileOps) -> None:
@@ -48,10 +54,10 @@ class Repository:
         return xml
 
 
-    def get_soup(self, url: str) -> BeautifulSoup:
+    def get_soup(self, url: str, max_seconds: float | None = None) -> BeautifulSoup:
         """Get BeautifulSoup object from a url."""
 
-        html = self.my_request('GET', url).text
+        html = self.my_request('GET', url, max_seconds=max_seconds).text
         soup = BeautifulSoup(html, 'html.parser')
         return soup
 
@@ -59,12 +65,28 @@ class Repository:
     def get_book(self, url: str) -> bytes:
         """Get content from url. Intended for downloading works from ao3."""
 
-        response = self.my_request('GET', url).content
-        return response
+        return self.get_book_response(url).content
 
 
-    def my_request(self, method: str, url: str, data: dict[str, str] | None = None) -> requests.Response:
-        """Get response from a url."""
+    def get_book_response(self, url: str) -> requests.Response:
+        """Get the full response for a work download."""
+
+        return self.my_request('GET', url)
+
+
+    def my_request(
+            self,
+            method: str,
+            url: str,
+            data: dict[str, str] | None = None,
+            max_seconds: float | None = None) -> requests.Response:
+        """Get response from a url. If max_seconds is given, no retry (or pause requested by ao3)
+        is started that would end after that much time has passed since the first attempt."""
+
+        deadline = None if max_seconds is None else monotonic() + max_seconds
+
+        def out_of_time(delay: float) -> bool:
+            return deadline is not None and monotonic() + delay > deadline
 
         # normalize http -> https for ao3 links. older downloaded works may contain http
         # links in their embedded metadata, and the resulting redirect trips cloudflare.
@@ -73,9 +95,15 @@ class Repository:
 
         attempt = 0
         timeouts = 0
+        tmr_attempt = 0
+
+        def should_retry() -> bool:
+            return (
+                strings.AO3_DOMAIN in url.lower()
+                and (self.max_retries == 0 or attempt < self.max_retries)
+                and not out_of_time(self.get_delay(attempt)))
 
         while True:
-            should_retry = strings.AO3_DOMAIN in url.lower() and (self.max_retries == 0 or attempt < self.max_retries)
             retry_delay = self.get_delay(attempt)
 
             try:
@@ -91,7 +119,7 @@ class Repository:
                 else:
                     timeouts = 0
                 timeout_capped = self.max_timeouts != 0 and timeouts >= self.max_timeouts
-                if should_retry and not timeout_capped:
+                if should_retry() and not timeout_capped:
                     attempt += 1
                     self.log_error(url, strings.MESSAGE_RETRY.format(method, attempt, retry_delay), e)
                     sleep(retry_delay)
@@ -103,30 +131,32 @@ class Repository:
             timeouts = 0
 
             if response.status_code in self.retry_statuses:
-                if self.retry_or_raise(should_retry, attempt, method, url, retry_delay,
+                if self.retry_or_raise(should_retry(), attempt, method, url, retry_delay,
                         str(response.status_code),
                         exceptions.InvalidStatusCodeException(strings.ERROR_INVALID_STATUS_CODE.format(response.status_code))):
                     attempt += 1
                     continue
 
             if response.status_code == codes['too_many_requests']:
-                try:
-                    pause_time = int(response.headers['retry-after'])
-                except:
-                    pause_time = 300  # default to 5 minutes in case there was a problem getting retry-after
-                if pause_time <= 0:
-                    pause_time = 300  # default to 5 minutes if retry-after is an invalid value
-                now = datetime.datetime.now()
-                later = now + datetime.timedelta(0, pause_time)
-                print(strings.MESSAGE_TOO_MANY_REQUESTS.format(pause_time, now.strftime('%H:%M:%S'), later.strftime('%H:%M:%S')))
-                sleep(pause_time)
-                print(strings.MESSAGE_RESUMING)
+                requested = self.get_retry_after(response)
+                waiting = requested if requested else self.get_tmr_delay(tmr_attempt)
+                if out_of_time(waiting):
+                    error = exceptions.OutOfTimeException(strings.ERROR_OUT_OF_TIME.format(max_seconds))
+                    self.log_error(url, strings.ERROR_HTTP_REQUEST, error)
+                    raise error
+                if requested:
+                    self.pause(url, waiting, strings.MESSAGE_TOO_MANY_REQUESTS, announce=True, log=True)
+                else:
+                    tmr_attempt += 1
+                    self.log_debug(url, strings.MESSAGE_TOO_MANY_REQUESTS_RETRY.format(method, tmr_attempt, waiting))
+                    # short backoff waits are silent. the user is only told once the delay reaches its cap
+                    self.pause(url, waiting, strings.MESSAGE_TOO_MANY_REQUESTS_BACKOFF, announce=waiting >= self.tmr_max_delay, log=False)
                 continue
 
             # this check follows the retry-after check because a cloudflare response that is also 
             # a 429 can happen, and should be handled with pause logic rather than retry logic
             if self.is_cloudflare_response(response):
-                if self.retry_or_raise(should_retry, attempt, method, url, retry_delay,
+                if self.retry_or_raise(should_retry(), attempt, method, url, retry_delay,
                         strings.ERROR_CLOUDFLARE,
                         exceptions.CloudflareException(strings.ERROR_CLOUDFLARE)):
                     attempt += 1
@@ -134,10 +164,7 @@ class Repository:
 
             if self.extra_wait > 0: sleep(self.extra_wait)
 
-            if self.debug:
-                self.fileops.write_log(
-                    {'link': url, 'message': strings.MESSAGE_SUCCESS.format(method, response.status_code),
-                     'level': 'debug'})
+            self.log_debug(url, strings.MESSAGE_SUCCESS.format(method, response.status_code))
 
             return response
 
@@ -216,10 +243,49 @@ class Repository:
 
 
     def get_delay(self, attempt: int) -> float:
-        delay = self.retry_initial_delay * (2 ** attempt)
-        if delay > self.retry_max_delay:
-            return self.retry_max_delay
-        return delay
+        return self.backoff(self.retry_initial_delay, self.retry_max_delay, attempt)
+
+
+    def get_tmr_delay(self, attempt: int) -> float:
+        return self.backoff(self.tmr_initial_delay, self.tmr_max_delay, attempt)
+
+
+    @staticmethod
+    def backoff(initial_delay: float, max_delay: float, attempt: int) -> float:
+        return min(initial_delay * (2 ** attempt), max_delay)
+
+
+    @staticmethod
+    def get_retry_after(response: requests.Response) -> int:
+        """Get the number of seconds ao3 asked us to wait, or 0 if the response doesn't (usably) say."""
+        try:
+            return max(int(response.headers['retry-after']), 0)
+        except (KeyError, ValueError):
+            return 0
+
+
+    def pause(self, url: str, seconds: float, template: str, announce: bool, log: bool) -> None:
+        """Wait for the given number of seconds. The start and end of the pause are printed
+        if announce is set, and written to the debug log if log is set."""
+        message = self.pause_message(template, seconds)
+        if log: self.log_debug(url, message)
+        if announce: print(message)
+        sleep(seconds)
+        if log: self.log_debug(url, strings.MESSAGE_RESUMING)
+        if announce: print(strings.MESSAGE_RESUMING)
+
+
+    @staticmethod
+    def pause_message(template: str, seconds: float) -> str:
+        """Fill in a message that reports a pause's length, start time and end time."""
+        now = datetime.datetime.now()
+        later = now + datetime.timedelta(seconds=seconds)
+        return template.format(seconds, now.strftime('%H:%M:%S'), later.strftime('%H:%M:%S'))
+
+
+    def log_debug(self, url: str, message: str):
+        if not self.debug: return
+        self.fileops.write_log({'link': url, 'message': message, 'level': 'debug'})
 
 
     def log_error(self, url: str, message: str, error: Exception):

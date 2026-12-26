@@ -25,6 +25,8 @@ INI_DEBUG_LOGGING = 'EnableDebugLogging'
 INI_MAX_RETRIES = 'MaxRetries'
 INI_MAX_TIMEOUTS = 'MaxTimeouts'
 INI_DOWNLOAD_FOLDER = 'DownloadFolder'
+INI_LOG_WORKSKINS = 'LogCustomWorkSkins'
+INI_USE_ID_SEARCH = 'UseWorkIdSearch'
 
 INI_DEFAULT_NAME_LENGTH = 50
 INI_DEFAULT_NAME_PATTERN = '{worknum} {title} - {author}'
@@ -74,7 +76,8 @@ AO3_PROMPT_PASSWORD = 'please enter password:\nNOTE: password {} be saved. to ch
 AO3_PROMPT_PASSWORD_SAVE_TRUE = 'will'
 AO3_PROMPT_PASSWORD_SAVE_FALSE = 'will not'
 AO3_PROMPT_USE_SAVED_DOWNLOAD_TYPES = 'use saved download type list? ({}/{})'.format(PROMPT_YES, PROMPT_NO)
-AO3_ACCEPTABLE_DOWNLOAD_TYPES = ['AZW3', 'EPUB', 'MOBI', 'PDF', 'HTML']
+AO3_HTML_DOWNLOAD_TYPE = 'HTML'
+AO3_ACCEPTABLE_DOWNLOAD_TYPES = ['AZW3', 'EPUB', 'MOBI', 'PDF', AO3_HTML_DOWNLOAD_TYPE]
 AO3_PROMPT_DOWNLOAD_TYPE = 'please enter download type. choose from the following (case-sensitive):\n' + '\n'.join(AO3_ACCEPTABLE_DOWNLOAD_TYPES)
 AO3_PROMPT_DOWNLOAD_TYPES_COMPLETE = 'done entering file types? ({}/{})'.format(PROMPT_YES, PROMPT_NO)
 AO3_PROMPT_LINK = 'please enter a link to ao3 (for example bookmarks, search results, or a series)'
@@ -132,13 +135,18 @@ INFO_PARSING_LOGS = 'parsing data from log entries with timestamps starting at {
 INFO_LINKS_LIST_CANCELED = '\nlink list generation manually canceled. list may not be complete.'
 INFO_NO_WORKS_ON_PAGE = 'ending scrape because no work or series urls were found on page'
 INFO_PAGE_LIMIT_REACHED = 'ending scrape because page limit was reached'
+INFO_CONSTRUCTED_LINK_REJECTED = 'constructed download link was rejected; falling back to work page'
+INFO_ID_SEARCH_FAILED = 'could not look up works by id; works will be looked up individually for the rest of this run'
+INFO_ID_SEARCH_SKIPPED = 'could not look up the next {} works by id; they will be looked up individually'
 
 MESSAGE_TOO_MANY_REQUESTS = 'ao3 has requested a {} second break\npaused at: {}\nresuming at: {}'
+MESSAGE_TOO_MANY_REQUESTS_BACKOFF = 'ao3 is not accepting requests right now. waiting {} seconds before trying again\npaused at: {}\nresuming at: {}'
 MESSAGE_RESUMING = 'resuming execution'
 MESSAGE_INCOMPLETE_FIC = 'found incomplete fic'
 MESSAGE_FIC_FILE = 'found fic file'
 MESSAGE_SERIES_FILE = 'found work in series'
 MESSAGE_RETRY = 'Retrying {} request. Attempt {}. {} seconds until next attempt.'
+MESSAGE_TOO_MANY_REQUESTS_RETRY = 'Retrying {} request that received a 429. Attempt {}. {} seconds until next attempt.'
 MESSAGE_SUCCESS = 'Successful {} request with status code {}'
 MESSAGE_WELCOME = 'welcome to ao3downloader!\nthe script has been initialized in the following directory:\n\t{}\nif you would like to change any settings, you may do so by entering\n\'{}\' to quit this menu and then editing the file \'{}\'\n(located at the above folder path) before running the script again.\n'
 MESSAGE_DOWNLOAD_FOLDER = 'downloads will be saved to:\n\t{}\n'
@@ -160,7 +168,24 @@ AO3_DOMAIN = 'archiveofourown.org'
 AO3_BASE_URL = 'https://' + AO3_DOMAIN
 AO3_LOGIN_URL = AO3_BASE_URL + '/users/login'
 AO3_MARK_READ_URL = AO3_BASE_URL + '/works/{}/mark_as_read'
+AO3_DOWNLOAD_PATH = '/downloads/'
+AO3_DOWNLOAD_URL = AO3_BASE_URL + AO3_DOWNLOAD_PATH + '{}/{}.{}?updated_at={}'
+AO3_ID_SEARCH_URL = AO3_BASE_URL + '/works/search?{}'
+AO3_ID_SEARCH_PARAM = 'work_search[query]'
+AO3_ID_SEARCH_QUERY = 'id:({})'
+AO3_ID_SEARCH_SEPARATOR = ' OR '
+AO3_ID_SEARCH_BATCH_SIZE = 20
+# one search replaces one work page request per work, so it is only worth waiting about as long as
+# those requests would have taken. 30 seconds estimates what a work page costs (retries included)
+AO3_ID_SEARCH_SECONDS_PER_WORK = 30
+AO3_ID_SEARCH_MIN_BATCH_SIZE = 2 # searching for one work saves big fat zero over requesting its work page
 
+# filename pattern tokens that cannot be derived from listing blurbs.
+# updated is technically available, but is cached on ao3's end without
+# a timezone key so relying on it can cause inconsistent file naming
+AO3_WORK_PAGE_ONLY_TOKENS = ['published', 'updated']
+
+AO3_NO_CATEGORY = 'No category'
 AO3_PROCEED = 'Yes, Continue'
 AO3_MARK_READ = 'Mark as Read'
 
@@ -192,12 +217,14 @@ ERROR_LINKS_LIST = 'Error encountered while getting links list. List may not be 
 ERROR_HTTP_REQUEST = 'Unrecoverable error encountered while making web request'
 ERROR_INVALID_STATUS_CODE = 'Request failed with status code {}'
 ERROR_TIMEOUT = 'Request exceeded the timeout limit of {} seconds'
+ERROR_OUT_OF_TIME = 'Gave up waiting for ao3 after the {} seconds allowed for this request'
 ERROR_CLOUDFLARE = 'Cloudflare challenge or error page detected'
 ERROR_MARK_READ = 'Problem marking work as read'
 ERROR_MARK_READ_SKIP = 'Skipping marking work as read; could not find form input'
 ERROR_PDF_PARSE = 'Problem parsing pdf; skipping update check'
 ERROR_SERIES_LINK = 'Expected series information, but could not find it'
 ERROR_WORK_BLURB = 'Could not find work metadata in list'
+ERROR_ID_SEARCH_PAGE = 'Response to work id search was not a search results page'
 
 FAILED_LOGIN_NOT_FOUND = 'could not retrieve login page'
 FAILED_LOGIN_NO_RESPONSE = 'could not get a response from login request'
