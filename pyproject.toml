@@ -5,7 +5,7 @@ description = "Utility for downloading fanfiction in bulk from the Archive of Ou
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 authors = [
     { name = "nianeyna", email = "nianeyna@gmail.com" }
 ]
