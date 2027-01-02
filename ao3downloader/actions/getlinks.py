@@ -25,6 +25,10 @@ def action():
         ao3 = Ao3(repo, fileops, [], pages, series, False)
         links = ao3.get_work_links(link, metatdata)
 
+        if not links:
+            print(strings.INFO_NO_LINKS_TO_WRITE)
+            return
+
         if metatdata:
             flattened = [flatten_dict(k, v) for k, v in links.items()]
             remove_empty_optional_columns(flattened)

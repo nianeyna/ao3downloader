@@ -3,14 +3,14 @@
 import os
 import re
 from contextlib import contextmanager
-from typing import Iterator
+from typing import Callable, Collection, Iterator
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from bs4 import BeautifulSoup
 
-from ao3downloader import exceptions, parse_text, strings
+from ao3downloader import exceptions, parse_soup, parse_text, strings
 from ao3downloader.ao3 import Ao3
 from ao3downloader.fileio import FileOps
 from ao3downloader.repo import Repository
@@ -1096,7 +1096,7 @@ def get_searched_worknums(repo: MagicMock) -> list[list[int]]:
 
 def test_work_listings_batches_requests_in_link_order() -> None:
     ao3, repo, _ = make_ao3(id_search=True)
-    size = strings.AO3_ID_SEARCH_BATCH_SIZE
+    size = strings.AO3_WORKS_PER_PAGE
     worknums = list(range(1, size * 2 + 6))
     soups = [get_search_soup(f'<p>{x}</p>') for x in range(3)]  # distinct content, so they don't compare equal
     repo.get_soup.side_effect = soups
@@ -1143,7 +1143,7 @@ def test_work_listings_turned_off_makes_no_requests() -> None:
 def test_work_listings_failed_search_only_affects_its_own_batch(capsys: pytest.CaptureFixture[str]) -> None:
     """A search that fails because ao3 is struggling says nothing about whether the next one will."""
     ao3, repo, fileops = make_ao3(id_search=True)
-    size = strings.AO3_ID_SEARCH_BATCH_SIZE
+    size = strings.AO3_WORKS_PER_PAGE
     soup = get_search_soup()
     repo.get_soup.side_effect = [exceptions.OutOfTimeException('too slow'), soup]
     worknums = list(range(1, size * 2 + 1))
@@ -1166,7 +1166,7 @@ def test_work_listings_failed_search_only_affects_its_own_batch(capsys: pytest.C
 def test_work_listings_failed_searches_are_only_announced_once(capsys: pytest.CaptureFixture[str]) -> None:
     """While ao3 is struggling every batch can fail, and repeating the message each time helps nobody."""
     ao3, repo, fileops = make_ao3(id_search=True)
-    size = strings.AO3_ID_SEARCH_BATCH_SIZE
+    size = strings.AO3_WORKS_PER_PAGE
     repo.get_soup.side_effect = exceptions.OutOfTimeException('too slow')
     worknums = list(range(1, size * 3 + 1))
 
@@ -1191,7 +1191,7 @@ def test_work_listings_unexpected_search_error_is_logged_with_stacktrace() -> No
     assert ValueError.__name__ in log['stacktrace']
 
 
-@pytest.mark.parametrize('count', [2, strings.AO3_ID_SEARCH_BATCH_SIZE])
+@pytest.mark.parametrize('count', [2, strings.AO3_WORKS_PER_PAGE])
 def test_work_listings_search_is_allowed_more_time_for_more_works(count: int) -> None:
     """The search replaces one work page request per work, so that is what it is worth waiting for."""
     ao3, repo, _ = make_ao3(id_search=True)
@@ -1201,13 +1201,13 @@ def test_work_listings_search_is_allowed_more_time_for_more_works(count: int) ->
     ao3.work_listings([work_link(x) for x in worknums]).get(work_link(1))
 
     repo.get_soup.assert_called_once_with(
-        parse_text.get_id_search_url([str(x) for x in worknums]), count * strings.AO3_ID_SEARCH_SECONDS_PER_WORK)
+        parse_text.get_id_search_url([str(x) for x in worknums]), count * strings.AO3_ESTIMATED_SECONDS_PER_WORK)
 
 
 def test_work_listings_single_work_is_not_looked_up() -> None:
     """Searching for one work costs a request, which is all that getting its work page would cost."""
     ao3, repo, _ = make_ao3(id_search=True)
-    size = strings.AO3_ID_SEARCH_BATCH_SIZE
+    size = strings.AO3_WORKS_PER_PAGE
     repo.get_soup.return_value = get_search_soup()
     worknums = list(range(1, size + 2))  # one full batch, and one work left over
 
@@ -1237,7 +1237,7 @@ def test_work_listings_stops_searching_after_a_response_without_results(page_htm
     """A response that isn't search results is treated the same way as a failed request."""
     ao3, repo, fileops = make_ao3(id_search=True)
     repo.get_soup.return_value = BeautifulSoup(page_html, 'html.parser')
-    worknums = list(range(1, strings.AO3_ID_SEARCH_BATCH_SIZE * 2 + 1))
+    worknums = list(range(1, strings.AO3_WORKS_PER_PAGE * 2 + 1))
 
     listings = ao3.work_listings([work_link(x) for x in worknums])
     results = [listings.get(work_link(x)) for x in worknums]
@@ -1313,7 +1313,7 @@ def serve_pages(repo: MagicMock, page_html: str, search_html: str = BLURB_LISTIN
     page_soup = get_blurb_listing_soup(page_html)
     search_soup = get_search_soup(search_html)
     repo.get_soup.side_effect = (
-        lambda url, *args: search_soup if strings.AO3_ID_SEARCH_URL.format('') in url else page_soup)
+        lambda url, *args, **kwargs: search_soup if strings.AO3_ID_SEARCH_URL.format('') in url else page_soup)
 
 
 def test_download_recursive_blurbless_page_downloads_from_looked_up_blurbs() -> None:
@@ -1388,6 +1388,152 @@ def test_get_work_links_blurbless_page_not_looked_up_without_metadata() -> None:
 
     assert get_searched_worknums(repo) == []
     assert result == {WORK_URL: None, OTHER_WORK_URL: None}
+
+# endregion
+
+# region listing pages that can't be loaded
+
+def listing_page_link(page: int) -> str:
+    return LISTING_URL if page == 1 else f'{LISTING_URL}?page={page}'
+
+
+def get_listing_page_soup(page: int, total_pages: int) -> BeautifulSoup:
+    """A page of a listing which has one work on each page, numbered the same as its page."""
+    pagination = ''.join(f'<li>{x}</li>' for x in range(1, total_pages + 1))
+    return BeautifulSoup(
+        f'<ol class="pagination">{pagination}</ol>'
+        f'<ol class="work index group"><li><a href="/works/{page}">work</a></li></ol>', 'html.parser')
+
+
+def serve_listing(repo: MagicMock, total_pages: int, failing: Collection[int] = ()) -> None:
+    """Make the repo serve a listing with one work per page, where the given pages time out."""
+    def get_soup(link: str, **kwargs: object) -> BeautifulSoup:
+        page = parse_text.get_page_number(link)
+        if page in failing: raise exceptions.TimeoutException(f'page {page} timed out')
+        return get_listing_page_soup(page, total_pages)
+    repo.get_soup.side_effect = get_soup
+
+
+def download_listing(ao3: Ao3) -> list[str]:
+    """Download the listing being served, and return the works it tried to download."""
+    with patch.object(Ao3, Ao3.download_work.__name__) as mock_dl:
+        ao3.download(LISTING_URL)
+    return [call.args[0] for call in mock_dl.call_args_list]
+
+
+def get_listing_links(ao3: Ao3) -> list[str]:
+    """Get the work links from the listing being served."""
+    return list(ao3.get_work_links(LISTING_URL, False))
+
+
+# both ways of going through the works on a listing. each returns the works that it found
+visit_listing_with = pytest.mark.parametrize('visit_listing', [download_listing, get_listing_links])
+VisitListing = Callable[[Ao3], list[str]]
+
+
+def get_failure_logs(fileops: MagicMock) -> list[dict]:
+    logs = [call.args[0] for call in fileops.write_log.call_args_list]
+    return [x for x in logs if x.get('success') is False]
+
+
+def get_resume_link(fileops: MagicMock) -> str:
+    """The page that the user would be offered to resume from on their next download."""
+    logs = [call.args[0] for call in fileops.write_log.call_args_list]
+    return [x['link'] for x in logs if x.get('message') == strings.INFO_STARTING_PAGE][-1]
+
+
+@visit_listing_with
+def test_listing_skips_page_that_fails_to_load(visit_listing: VisitListing, capsys: pytest.CaptureFixture[str]) -> None:
+    ao3, repo, fileops = make_ao3()
+    serve_listing(repo, total_pages=3, failing=[2])
+
+    works = visit_listing(ao3)
+
+    assert works == [work_link(1), work_link(3)]
+    failure, = get_failure_logs(fileops)
+    assert failure['link'] == listing_page_link(2)
+    assert failure['message'] == strings.ERROR_LISTING_PAGE
+    assert failure['error'] == 'page 2 timed out'
+    assert listing_page_link(2) in capsys.readouterr().out
+
+
+@visit_listing_with
+def test_listing_ends_when_pages_in_a_row_fail_to_load(visit_listing: VisitListing, capsys: pytest.CaptureFixture[str]) -> None:
+    ao3, repo, fileops = make_ao3()
+    failing = [2 + x for x in range(strings.AO3_LISTING_MAX_FAILED_PAGES)]
+    serve_listing(repo, total_pages=failing[-1] + 5, failing=failing)
+
+    works = visit_listing(ao3)
+
+    assert works == [work_link(1)]
+    assert repo.get_soup.call_count == failing[-1] # nothing after the last failed page was requested
+    failures = get_failure_logs(fileops)
+    assert [x['link'] for x in failures] == [listing_page_link(x) for x in failing]
+    assert failures[-1]['message'] == strings.ERROR_LISTING_PAGE_STOPPED
+    assert all(x['message'] == strings.ERROR_LISTING_PAGE for x in failures[:-1])
+    # resuming has to start from the first page that was missed, not the last one that was tried
+    assert get_resume_link(fileops) == listing_page_link(failing[0])
+    assert strings.INFO_PAGES_FAILED_STOP in capsys.readouterr().out
+
+
+@visit_listing_with
+def test_listing_only_ends_for_failed_pages_that_are_in_a_row(visit_listing: VisitListing) -> None:
+    ao3, repo, fileops = make_ao3()
+    serve_listing(repo, total_pages=7, failing=[2, 4, 6])
+
+    works = visit_listing(ao3)
+
+    assert works == [work_link(x) for x in [1, 3, 5, 7]]
+    assert get_resume_link(fileops) == listing_page_link(7)
+
+
+@visit_listing_with
+def test_listing_ends_when_first_page_fails_to_load(visit_listing: VisitListing) -> None:
+    """Without the first page there is no page count, so no way of knowing if there are more pages."""
+    ao3, repo, fileops = make_ao3()
+    serve_listing(repo, total_pages=3, failing=[1])
+
+    works = visit_listing(ao3)
+
+    assert works == []
+    assert repo.get_soup.call_count == 1
+    failure, = get_failure_logs(fileops)
+    assert failure['link'] == LISTING_URL
+    assert failure['message'] == strings.ERROR_LISTING_PAGE_STOPPED
+
+
+def test_download_mark_mode_stops_when_page_fails_to_load() -> None:
+    """Mark mode requests the same page until it is empty, so skipping it would just request it again."""
+    ao3, repo, fileops = make_ao3(mark=True)
+    page = get_listing_page_soup(1, total_pages=3)
+    repo.get_soup.side_effect = [page, exceptions.TimeoutException('boom'), page, page]
+
+    download_listing(ao3)
+
+    assert repo.get_soup.call_count == 2
+    failure, = get_failure_logs(fileops)
+    assert failure['message'] == strings.ERROR_LISTING_PAGE_STOPPED
+
+
+def test_download_unexpected_error_on_listing_page_is_logged_with_page_link() -> None:
+    ao3, repo, fileops = make_ao3()
+    serve_listing(repo, total_pages=3)
+
+    with patch.object(parse_soup, parse_soup.get_work_and_series_urls.__name__, side_effect=[[], Exception('boom')]):
+        download_listing(ao3)
+
+    failure, = get_failure_logs(fileops)
+    assert failure['link'] == listing_page_link(2)
+
+
+@visit_listing_with
+def test_listing_pages_are_allowed_extra_time_for_timeouts(visit_listing: VisitListing) -> None:
+    ao3, repo, _ = make_ao3()
+    serve_listing(repo, total_pages=1)
+
+    visit_listing(ao3)
+
+    repo.get_soup.assert_called_once_with(LISTING_URL, min_timeout_seconds=strings.AO3_LISTING_MIN_TIMEOUT_SECONDS)
 
 # endregion
 

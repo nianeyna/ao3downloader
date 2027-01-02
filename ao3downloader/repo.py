@@ -54,10 +54,14 @@ class Repository:
         return xml
 
 
-    def get_soup(self, url: str, max_seconds: float | None = None) -> BeautifulSoup:
+    def get_soup(
+            self,
+            url: str,
+            max_seconds: float | None = None,
+            min_timeout_seconds: float | None = None) -> BeautifulSoup:
         """Get BeautifulSoup object from a url."""
 
-        html = self.my_request('GET', url, max_seconds=max_seconds).text
+        html = self.my_request('GET', url, max_seconds=max_seconds, min_timeout_seconds=min_timeout_seconds).text
         soup = BeautifulSoup(html, 'html.parser')
         return soup
 
@@ -79,14 +83,29 @@ class Repository:
             method: str,
             url: str,
             data: dict[str, str] | None = None,
-            max_seconds: float | None = None) -> requests.Response:
-        """Get response from a url. If max_seconds is given, no retry (or pause requested by ao3)
-        is started that would end after that much time has passed since the first attempt."""
+            max_seconds: float | None = None,
+            min_timeout_seconds: float | None = None) -> requests.Response:
+        """
+        Get response from a url.
 
-        deadline = None if max_seconds is None else monotonic() + max_seconds
+        Parameters:
+            max_seconds (float): If specified, a retry which would start after
+                the total request time exceeds this number of seconds will not
+                be attempted.
+            min_timeout_seconds (float): If specified, self.max_timeouts will
+                not apply until the total request time exceeds this number of
+                seconds.
+        """
+
+        started = monotonic()
+        deadline = None if max_seconds is None else started + max_seconds
 
         def out_of_time(delay: float) -> bool:
             return deadline is not None and monotonic() + delay > deadline
+
+        def too_many_timeouts(timeouts: int) -> bool:
+            if self.max_timeouts == 0 or timeouts < self.max_timeouts: return False
+            return min_timeout_seconds is None or monotonic() - started >= min_timeout_seconds
 
         # normalize http -> https for ao3 links. older downloaded works may contain http
         # links in their embedded metadata, and the resulting redirect trips cloudflare.
@@ -118,8 +137,7 @@ class Repository:
                     timeouts += 1
                 else:
                     timeouts = 0
-                timeout_capped = self.max_timeouts != 0 and timeouts >= self.max_timeouts
-                if should_retry() and not timeout_capped:
+                if should_retry() and not too_many_timeouts(timeouts):
                     attempt += 1
                     self.log_error(url, strings.MESSAGE_RETRY.format(method, attempt, retry_delay), e)
                     sleep(retry_delay)

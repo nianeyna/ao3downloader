@@ -131,6 +131,9 @@ INFO_SAVED_FOLDER_MISSING = 'previously saved folder no longer exists: {}'
 INFO_EXCLUDING_WORKS = 'filtering out works that are already in the downloads folder'
 INFO_STARTING_PAGE = 'starting page'
 INFO_FINISHED_PAGE = 'finished getting page {}. starting page {} of {}'
+INFO_SKIPPED_PAGE = 'skipped page {}. starting page {} of {}'
+INFO_PAGE_FAILED = 'could not load a page, so the works on it were skipped. the page was:\n\t{}'
+INFO_PAGES_FAILED_STOP = 'ending early because ao3 is not loading. please try again later'
 INFO_PARSING_LOGS = 'parsing data from log entries with timestamps starting at {} and ending at {}'
 INFO_LINKS_LIST_CANCELED = '\nlink list generation manually canceled. list may not be complete.'
 INFO_NO_WORKS_ON_PAGE = 'ending scrape because no work or series urls were found on page'
@@ -174,11 +177,11 @@ AO3_ID_SEARCH_URL = AO3_BASE_URL + '/works/search?{}'
 AO3_ID_SEARCH_PARAM = 'work_search[query]'
 AO3_ID_SEARCH_QUERY = 'id:({})'
 AO3_ID_SEARCH_SEPARATOR = ' OR '
-AO3_ID_SEARCH_BATCH_SIZE = 20
-# one search replaces one work page request per work, so it is only worth waiting about as long as
-# those requests would have taken. 30 seconds estimates what a work page costs (retries included)
-AO3_ID_SEARCH_SECONDS_PER_WORK = 30
-AO3_ID_SEARCH_MIN_BATCH_SIZE = 2 # searching for one work saves big fat zero over requesting its work page
+AO3_ID_SEARCH_MIN_BATCH_SIZE = 2
+AO3_WORKS_PER_PAGE = 20
+AO3_ESTIMATED_SECONDS_PER_WORK = 30
+AO3_LISTING_MIN_TIMEOUT_SECONDS = AO3_WORKS_PER_PAGE * AO3_ESTIMATED_SECONDS_PER_WORK
+AO3_LISTING_MAX_FAILED_PAGES = 2
 
 # filename pattern tokens that cannot be derived from listing blurbs.
 # updated is technically available, but is cached on ao3's end without
@@ -214,6 +217,8 @@ ERROR_FIC_IN_SERIES = 'Problem parsing file while checking for fics in series'
 ERROR_REDOWNLOAD = 'Error processing file for re-download'
 ERROR_IMAGE = 'Problem getting image'
 ERROR_LINKS_LIST = 'Error encountered while getting links list. List may not be complete.'
+ERROR_LISTING_PAGE = 'Could not load page. The works on this page were skipped'
+ERROR_LISTING_PAGE_STOPPED = 'Could not load page. Ended early: the works on this page and any later pages were skipped'
 ERROR_HTTP_REQUEST = 'Unrecoverable error encountered while making web request'
 ERROR_INVALID_STATUS_CODE = 'Request failed with status code {}'
 ERROR_TIMEOUT = 'Request exceeded the timeout limit of {} seconds'

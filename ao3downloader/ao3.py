@@ -3,7 +3,7 @@
 import itertools
 import os
 import traceback
-from typing import Callable, Collection, Iterable
+from typing import Callable, Collection, Iterable, Iterator
 
 import requests
 from bs4 import BeautifulSoup
@@ -43,7 +43,7 @@ class WorkListings:
 
         if worknum in self.pending:
             del self.pending[worknum]
-            others = list(itertools.islice(self.pending, strings.AO3_ID_SEARCH_BATCH_SIZE - 1))
+            others = list(itertools.islice(self.pending, strings.AO3_WORKS_PER_PAGE - 1))
             for other in others: del self.pending[other]
             self.batch = [worknum] + others
             self.listing = self.fetch(self.batch)
@@ -169,27 +169,13 @@ class Ao3:
             # special case for subscriptions page - it doesn't have blurbs, so any series
             # links encountered are directly subscribed to and should always be downloaded.
             include_series = parse_text.is_subscriptions(link) or self.series
-            total_pages = None
-            while True:
-                self.fileops.write_log({'link': link, 'message': strings.INFO_STARTING_PAGE, 'level': 'debug'})
-                thesoup = self.repo.get_soup(link)
-                if total_pages is None:
-                    total_pages = parse_soup.get_total_pages(thesoup)
+            for thesoup in self.listing_pages(link):
                 urls = parse_soup.get_work_and_series_urls(thesoup, include_series)
                 blurbless = parse_soup.get_work_urls_without_blurbs(thesoup, urls) if metadata else []
                 listings = self.work_listings(blurbless, links_list, required=True)
                 for url in urls:
                     listing = listings.get(url)
                     self.get_work_links_recursive(links_list, url, visited_series, metadata, thesoup if listing is None else listing)
-                pagenum = parse_text.get_page_number(link)
-                if not total_pages or pagenum >= total_pages:
-                    break
-                link = parse_text.get_next_page(link)
-                pagenum = parse_text.get_page_number(link)
-                if self.pages and pagenum == self.pages + 1:
-                    if self.debug: self.fileops.write_log({'link': link, 'message': strings.INFO_PAGE_LIMIT_REACHED, 'level': 'debug'})
-                    break
-                print(strings.INFO_FINISHED_PAGE.format(str(pagenum - 1), str(pagenum), str(total_pages)))
         else:
             raise exceptions.InvalidLinkException(strings.ERROR_INVALID_LINK)
 
@@ -209,34 +195,70 @@ class Ao3:
             # special case for subscriptions page - it doesn't have blurbs, so any series
             # links encountered are directly subscribed to and should always be downloaded.
             include_series = parse_text.is_subscriptions(link) or self.series
-            total_pages = None
-            while True:
-                self.fileops.write_log({'link': link, 'message': strings.INFO_STARTING_PAGE, 'level': 'debug'})
-                thesoup = self.repo.get_soup(link)
-                if total_pages is None:
-                    total_pages = parse_soup.get_total_pages(thesoup)
+            for thesoup in self.listing_pages(link, log, self.mark):
                 urls = parse_soup.get_work_and_series_urls(thesoup, include_series)
                 blurbless = parse_soup.get_work_urls_without_blurbs(thesoup, urls)
                 listings = self.work_listings(blurbless, visited)
                 for url in urls:
                     listing = self.get_download_listing(listings, url, visited)
                     self.download_recursive(url, log, visited, thesoup if listing is None else listing)
-                if not self.mark:
-                    pagenum = parse_text.get_page_number(link)
-                    if not total_pages or pagenum >= total_pages:
-                        break
-                    link = parse_text.get_next_page(link)
-                    pagenum = parse_text.get_page_number(link)
-                    if self.pages and pagenum == self.pages + 1:
-                        if self.debug: self.fileops.write_log({'link': link, 'message': strings.INFO_PAGE_LIMIT_REACHED, 'level': 'debug'})
-                        break
-                    print(strings.INFO_FINISHED_PAGE.format(str(pagenum - 1), str(pagenum), str(total_pages)))
-                else:
-                    total_pages = parse_soup.get_total_pages(thesoup)
-                    if not total_pages or total_pages <= 1:
-                        break
         else:
             raise exceptions.InvalidLinkException(strings.ERROR_INVALID_LINK)
+
+
+    def listing_pages(self, link: str, log: dict | None = None, mark: bool = False) -> Iterator[BeautifulSoup]:
+
+        total_pages = None
+        failed_pages = 0
+
+        while True:
+            if not failed_pages: self.log_starting_page(link)
+            if log is not None: log['link'] = link
+            try:
+                thesoup = self.get_listing_soup(link)
+            except Exception as e:
+                failed_pages += 1
+                stopping = (
+                    mark or total_pages is None
+                    or failed_pages >= strings.AO3_LISTING_MAX_FAILED_PAGES)
+                self.log_failed_page(link, e, stopping)
+                if stopping: return
+            else:
+                if failed_pages: self.log_starting_page(link)
+                failed_pages = 0
+                if total_pages is None:
+                    total_pages = parse_soup.get_total_pages(thesoup)
+                yield thesoup
+                if mark:
+                    total_pages = parse_soup.get_total_pages(thesoup)
+                    if not total_pages or total_pages <= 1:
+                        return
+                    continue
+            pagenum = parse_text.get_page_number(link)
+            if not total_pages or pagenum >= total_pages:
+                return
+            link = parse_text.get_next_page(link)
+            pagenum = parse_text.get_page_number(link)
+            if self.pages and pagenum == self.pages + 1:
+                if self.debug: self.fileops.write_log({'link': link, 'message': strings.INFO_PAGE_LIMIT_REACHED, 'level': 'debug'})
+                return
+            message = strings.INFO_SKIPPED_PAGE if failed_pages else strings.INFO_FINISHED_PAGE
+            print(message.format(str(pagenum - 1), str(pagenum), str(total_pages)))
+
+
+    def get_listing_soup(self, link: str) -> BeautifulSoup:
+        return self.repo.get_soup(link, min_timeout_seconds=strings.AO3_LISTING_MIN_TIMEOUT_SECONDS)
+
+
+    def log_starting_page(self, link: str) -> None:
+        self.fileops.write_log({'link': link, 'message': strings.INFO_STARTING_PAGE, 'level': 'debug'})
+
+
+    def log_failed_page(self, link: str, error: Exception, stopping: bool) -> None:
+        message = strings.ERROR_LISTING_PAGE_STOPPED if stopping else strings.ERROR_LISTING_PAGE
+        self.log_error({'link': link, 'message': message}, error)
+        print(strings.INFO_PAGE_FAILED.format(link))
+        if stopping: print(strings.INFO_PAGES_FAILED_STOP)
 
 
     def download_series(self, link: str, log: dict, visited: list[str]) -> None:
@@ -436,7 +458,7 @@ class Ao3:
         take to look up the given number work pages individually."""
 
         if len(worknums) < strings.AO3_ID_SEARCH_MIN_BATCH_SIZE: return None
-        return self.get_id_search_soup(worknums, len(worknums) * strings.AO3_ID_SEARCH_SECONDS_PER_WORK)
+        return self.get_id_search_soup(worknums, len(worknums) * strings.AO3_ESTIMATED_SECONDS_PER_WORK)
 
 
     def get_id_search_soup(self, worknums: list[str], max_seconds: float | None = None) -> BeautifulSoup | None:

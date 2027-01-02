@@ -1,6 +1,34 @@
-"""Tests for ao3downloader.actions.getlinks — csv column filtering."""
+"""Tests for ao3downloader.actions.getlinks — csv column filtering and output files."""
 
-from ao3downloader.actions import getlinks
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from ao3downloader import strings
+from ao3downloader.actions import getlinks, shared
+
+
+# region action
+
+@pytest.mark.parametrize('metadata', [True, False])
+def test_action_writes_no_file_when_no_links_were_found(
+        metadata: bool, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """This happens when the first page of the listing can't be loaded."""
+    with patch.object(getlinks, getlinks.FileOps.__name__) as fileops, \
+            patch.object(getlinks, getlinks.Repository.__name__), \
+            patch.object(getlinks, getlinks.Ao3.__name__) as ao3, \
+            patch.object(getlinks, 'shared', MagicMock(spec=shared)) as mock_shared:
+        fileops.return_value.downloadfolder = str(tmp_path)
+        mock_shared.metadata.return_value = metadata
+        ao3.return_value.get_work_links.return_value = {}
+
+        getlinks.action()
+
+    assert list(tmp_path.iterdir()) == []
+    assert strings.INFO_NO_LINKS_TO_WRITE in capsys.readouterr().out
+
+# endregion
 
 
 # region remove_empty_optional_columns

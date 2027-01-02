@@ -543,6 +543,42 @@ def test_my_request_max_timeouts_zero_disables_cutoff(mock_repo):
     assert mock_repo.session.request.call_count == 3
 
 
+def time_out_every_request(mock_repo, clock: list[float]) -> None:
+    """Make every request wait out the full timeout limit before failing."""
+
+    def time_out(*args, **kwargs):
+        clock[0] += mock_repo.timeout
+        raise requests.exceptions.Timeout('boom')
+
+    mock_repo.session.request.side_effect = time_out
+
+
+@pytest.mark.parametrize('max_timeouts, expected_requests', [
+    (3, 10), # ten 60 second timeouts is the first point at which 600 seconds have passed
+    (12, 12), # the timeout limit still applies when it allows more time than the minimum does
+])
+def test_my_request_min_timeout_seconds_delays_timeout_cutoff(mock_repo, clock, max_timeouts, expected_requests):
+    mock_repo.max_retries = 30
+    mock_repo.max_timeouts = max_timeouts
+    time_out_every_request(mock_repo, clock)
+
+    with pytest.raises(exceptions.TimeoutException):
+        mock_repo.my_request('GET', AO3_URL, min_timeout_seconds=600)
+
+    assert mock_repo.session.request.call_count == expected_requests
+
+
+def test_my_request_min_timeout_seconds_does_not_outlast_max_retries(mock_repo, clock):
+    mock_repo.max_retries = 5
+    mock_repo.max_timeouts = 3
+    time_out_every_request(mock_repo, clock)
+
+    with pytest.raises(exceptions.TimeoutException):
+        mock_repo.my_request('GET', AO3_URL, min_timeout_seconds=600)
+
+    assert mock_repo.session.request.call_count == 6
+
+
 def test_my_request_normalizes_http_to_https_for_ao3(mock_repo):
     mock_repo.session.request.return_value = make_response(status_code=200)
 
