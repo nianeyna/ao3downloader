@@ -8,7 +8,7 @@ resolution-markers = [
 
 [[package]]
 name = "ao3downloader"
-version = "2026.12.0"
+version = "2027.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },
