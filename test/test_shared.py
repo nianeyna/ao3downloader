@@ -1,5 +1,6 @@
 """Tests for ao3downloader.actions.shared — folder input and file discovery."""
 
+import getpass
 import os
 from unittest.mock import MagicMock
 
@@ -264,5 +265,41 @@ def test_visited_returns_empty_when_no_log_and_no_ignorelist(tmp_path, monkeypat
     monkeypatch.chdir(tmp_path)
 
     assert shared.visited(fo, ['EPUB']) == []
+
+# endregion
+
+
+# region saved_or_prompt
+
+SAVED_SETTING = 'example'
+
+
+def _no_input() -> str:
+    raise AssertionError('the user should not have been asked')
+
+
+def test_saved_or_prompt_uses_saved_value_without_asking(fake_fileops, monkeypatch) -> None:
+    fake_fileops.save_setting(SAVED_SETTING, 'saved')
+    monkeypatch.setattr('builtins.input', _no_input)
+
+    assert shared.saved_or_prompt(fake_fileops, 'prompt', SAVED_SETTING) == 'saved'
+
+
+def test_saved_or_prompt_asks_and_saves_when_nothing_saved(fake_fileops, monkeypatch) -> None:
+    monkeypatch.setattr('builtins.input', lambda: 'typed')
+
+    assert shared.saved_or_prompt(fake_fileops, 'prompt', SAVED_SETTING) == 'typed'
+    assert fake_fileops.get_setting(SAVED_SETTING) == 'typed'
+
+
+def test_saved_or_prompt_sensitive_answer_is_hidden_and_not_saved_unless_asked(fake_fileops, monkeypatch) -> None:
+    """Passwords are read without echoing them, and stay out of the settings file when saving is off."""
+    monkeypatch.setattr('builtins.input', _no_input)
+    monkeypatch.setattr(getpass, 'getpass', lambda: 'secret')
+
+    result = shared.saved_or_prompt(fake_fileops, 'prompt', SAVED_SETTING, save=False, sensitive=True)
+
+    assert result == 'secret'
+    assert fake_fileops.get_setting(SAVED_SETTING) == ''
 
 # endregion

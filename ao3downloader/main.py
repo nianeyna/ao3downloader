@@ -3,6 +3,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 import ao3downloader.strings as strings
+from ao3downloader import console
 from ao3downloader.fileio import FileOps
 
 from ao3downloader.actions import ao3download
@@ -100,6 +101,7 @@ actions: dict[str, MenuAction] = {
 def ao3downloader():
     try:
         os.system('clear||cls')
+        console.show_in_terminal()
         fileOps = FileOps()
         fileOps.initialize()
         print(strings.MESSAGE_WELCOME.format(os.getcwd(), QUIT_ACTION, strings.INI_FILE_NAME))

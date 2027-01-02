@@ -382,7 +382,7 @@ def test_initialize_succeeds_when_download_folder_already_exists(fake_fileops, t
     assert os.path.isdir(fake_fileops.downloadfolder)
 
 
-def test_initialize_fails_with_message_when_download_folder_uncreatable(fake_fileops, tmp_path, monkeypatch, capsys):
+def test_initialize_fails_with_message_when_download_folder_uncreatable(fake_fileops, tmp_path, monkeypatch, caplog):
     monkeypatch.chdir(tmp_path)
     _write_ini(fake_fileops, '[settings]\n')
     blocker = tmp_path / 'blocker'
@@ -392,6 +392,6 @@ def test_initialize_fails_with_message_when_download_folder_uncreatable(fake_fil
     with pytest.raises(OSError):
         fake_fileops.initialize()
 
-    assert strings.MESSAGE_DOWNLOAD_FOLDER_ERROR.format(fake_fileops.downloadfolder) in capsys.readouterr().out
+    assert strings.MESSAGE_DOWNLOAD_FOLDER_ERROR.format(fake_fileops.downloadfolder) in caplog.messages
 
 # endregion

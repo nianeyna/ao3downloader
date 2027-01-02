@@ -1,4 +1,5 @@
 import datetime
+import getpass
 import os
 import traceback
 
@@ -99,9 +100,24 @@ def pinboard_exclude() -> bool:
     return exclude_toread
 
 
+def saved_or_prompt(fileops: FileOps, prompt: str, setting: str, save: bool = True, sensitive: bool = False) -> str:
+    """Get a saved setting, asking the user for it (and optionally saving the answer) if there isn't one."""
+    value = fileops.get_setting(setting)
+    if value == '':
+        print(prompt)
+        if sensitive:
+            value = getpass.getpass()
+        else:
+            value = input()
+        if save:
+            fileops.save_setting(setting, value)
+    return value
+
+
 def api_token(fileops: FileOps) -> str:
-    return fileops.setting(
-            strings.PINBOARD_PROMPT_API_TOKEN, 
+    return saved_or_prompt(
+            fileops,
+            strings.PINBOARD_PROMPT_API_TOKEN,
             strings.SETTING_API_TOKEN)
 
 
@@ -176,10 +192,12 @@ def ao3_login(repo: Repository, fileops: FileOps, force: bool=False) -> None:
         savepassword = fileops.get_ini_value_boolean(strings.INI_PASSWORD_SAVE, False)
         passwordprompt = strings.AO3_PROMPT_PASSWORD_SAVE_TRUE if savepassword else strings.AO3_PROMPT_PASSWORD_SAVE_FALSE
 
-        username = fileops.setting(
+        username = saved_or_prompt(
+            fileops,
             strings.AO3_PROMPT_USERNAME,
             strings.SETTING_USERNAME)
-        password = fileops.setting(
+        password = saved_or_prompt(
+            fileops,
             strings.AO3_PROMPT_PASSWORD.format(passwordprompt),
             strings.SETTING_PASSWORD,
             savepassword, True)

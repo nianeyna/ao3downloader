@@ -353,7 +353,7 @@ def test_my_request_429_backoff_debug_log_reports_attempt_and_delay(mock_repo, f
     (3, 1),
     (5, 3),
 ], ids=['below max delay', 'reaches max delay', 'stays at max delay'])
-def test_my_request_429_backoff_is_only_announced_at_max_delay(mock_repo, capsys, count, expected_announcements):
+def test_my_request_429_backoff_is_only_announced_at_max_delay(mock_repo, caplog, count, expected_announcements):
     """Short backoff waits are silent. Once the delay reaches its maximum, every wait is
     announced to the user, followed by a resuming message when it ends."""
     mock_repo.tmr_initial_delay = 1
@@ -363,12 +363,12 @@ def test_my_request_429_backoff_is_only_announced_at_max_delay(mock_repo, capsys
 
     mock_repo.my_request('GET', AO3_URL)
 
-    out = capsys.readouterr().out
+    messages = caplog.messages
     # only the first line is compared because the rest of the announcement is timestamps
     announcement = strings.MESSAGE_TOO_MANY_REQUESTS_BACKOFF.splitlines()[0].format(mock_repo.tmr_max_delay)
-    assert out.count(announcement) == expected_announcements
-    assert out.count(strings.MESSAGE_RESUMING) == expected_announcements
-    assert (out == '') == (expected_announcements == 0)
+    assert sum(x.startswith(announcement) for x in messages) == expected_announcements
+    assert messages.count(strings.MESSAGE_RESUMING) == expected_announcements
+    assert len(messages) == expected_announcements * 2  # nothing else was said
 
 
 def test_my_request_429_backoff_does_not_use_up_max_retries(mock_repo):

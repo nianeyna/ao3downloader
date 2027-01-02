@@ -1,6 +1,7 @@
 """Download works from ao3."""
 
 import itertools
+import logging
 import os
 import traceback
 from typing import Callable, Collection, Iterable, Iterator
@@ -8,7 +9,7 @@ from typing import Callable, Collection, Iterable, Iterator
 import requests
 from bs4 import BeautifulSoup
 
-from ao3downloader import exceptions, parse_soup, parse_text, strings
+from ao3downloader import console, exceptions, parse_soup, parse_text, strings
 from ao3downloader.fileio import FileOps
 from ao3downloader.repo import Repository
 
@@ -126,10 +127,10 @@ class Ao3:
         try:
             self.get_work_links_recursive(links_list, link, visited_series, metadata)
         except Exception as e:
-            print(strings.ERROR_LINKS_LIST)
+            console.logger.error(strings.ERROR_LINKS_LIST)
             self.log_error({'message': strings.ERROR_LINKS_LIST}, e)
         except KeyboardInterrupt:
-            print(strings.INFO_LINKS_LIST_CANCELED)
+            console.logger.info(strings.INFO_LINKS_LIST_CANCELED)
 
         return links_list
 
@@ -243,7 +244,8 @@ class Ao3:
                 if self.debug: self.fileops.write_log({'link': link, 'message': strings.INFO_PAGE_LIMIT_REACHED, 'level': 'debug'})
                 return
             message = strings.INFO_SKIPPED_PAGE if failed_pages else strings.INFO_FINISHED_PAGE
-            print(message.format(str(pagenum - 1), str(pagenum), str(total_pages)))
+            level = logging.WARNING if failed_pages else logging.INFO
+            console.logger.log(level, message.format(str(pagenum - 1), str(pagenum), str(total_pages)))
 
 
     def get_listing_soup(self, link: str) -> BeautifulSoup:
@@ -257,8 +259,8 @@ class Ao3:
     def log_failed_page(self, link: str, error: Exception, stopping: bool) -> None:
         message = strings.ERROR_LISTING_PAGE_STOPPED if stopping else strings.ERROR_LISTING_PAGE
         self.log_error({'link': link, 'message': message}, error)
-        print(strings.INFO_PAGE_FAILED.format(link))
-        if stopping: print(strings.INFO_PAGES_FAILED_STOP)
+        console.logger.warning(strings.INFO_PAGE_FAILED.format(link))
+        if stopping: console.logger.warning(strings.INFO_PAGES_FAILED_STOP)
 
 
     def download_series(self, link: str, log: dict, visited: list[str]) -> None:
@@ -481,13 +483,13 @@ class Ao3:
         except exceptions.IdSearchException as e:
             # ao3 answered, but not with search results; turn off id search for the rest of the run
             self.id_search = False
-            print(strings.INFO_ID_SEARCH_FAILED)
+            console.logger.warning(strings.INFO_ID_SEARCH_FAILED)
             self.log_id_search_failure(link, strings.INFO_ID_SEARCH_FAILED, e)
         except Exception as e:
             # ao3 may just be overloaded right now; skip id search only for this batch.
-            # only prints once per download, to reduce terminal noise during slow runs.
+            # only announced once per download, to reduce terminal noise during slow runs.
             message = strings.INFO_ID_SEARCH_SKIPPED.format(len(worknums))
-            if not self.id_search_skipped: print(message)
+            if not self.id_search_skipped: console.logger.warning(message)
             self.id_search_skipped = True
             self.log_id_search_failure(link, message, e)
 

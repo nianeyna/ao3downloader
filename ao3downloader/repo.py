@@ -9,7 +9,7 @@ import requests
 from bs4 import BeautifulSoup
 from requests import codes
 
-from ao3downloader import exceptions, parse_soup, parse_text, strings
+from ao3downloader import console, exceptions, parse_soup, parse_text, strings
 from ao3downloader.fileio import FileOps
 
 
@@ -283,14 +283,14 @@ class Repository:
 
 
     def pause(self, url: str, seconds: float, template: str, announce: bool, log: bool) -> None:
-        """Wait for the given number of seconds. The start and end of the pause are printed
-        if announce is set, and written to the debug log if log is set."""
+        """Wait for the given number of seconds. The start and end of the pause are shown to
+        the user if announce is set, and written to the debug log if log is set."""
         message = self.pause_message(template, seconds)
         if log: self.log_debug(url, message)
-        if announce: print(message)
+        if announce: console.logger.info(message)
         sleep(seconds)
         if log: self.log_debug(url, strings.MESSAGE_RESUMING)
-        if announce: print(strings.MESSAGE_RESUMING)
+        if announce: console.logger.info(strings.MESSAGE_RESUMING)
 
 
     @staticmethod

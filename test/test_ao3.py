@@ -1154,7 +1154,7 @@ def test_work_listings_turned_off_makes_no_requests() -> None:
     repo.get_soup.assert_not_called()
 
 
-def test_work_listings_failed_search_only_affects_its_own_batch(capsys: pytest.CaptureFixture[str]) -> None:
+def test_work_listings_failed_search_only_affects_its_own_batch(caplog: pytest.LogCaptureFixture) -> None:
     """A search that fails because ao3 is struggling says nothing about whether the next one will."""
     ao3, repo, fileops = make_ao3(id_search=True)
     size = strings.AO3_WORKS_PER_PAGE
@@ -1174,10 +1174,10 @@ def test_work_listings_failed_search_only_affects_its_own_batch(capsys: pytest.C
     assert 'success' not in log
     # running out of time is an expected outcome, not something that needs a stacktrace to explain
     assert 'stacktrace' not in log
-    assert log['message'] in capsys.readouterr().out
+    assert log['message'] in caplog.messages
 
 
-def test_work_listings_failed_searches_are_only_announced_once(capsys: pytest.CaptureFixture[str]) -> None:
+def test_work_listings_failed_searches_are_only_announced_once(caplog: pytest.LogCaptureFixture) -> None:
     """While ao3 is struggling every batch can fail, and repeating the message each time helps nobody."""
     ao3, repo, fileops = make_ao3(id_search=True)
     size = strings.AO3_WORKS_PER_PAGE
@@ -1188,8 +1188,7 @@ def test_work_listings_failed_searches_are_only_announced_once(capsys: pytest.Ca
     for worknum in worknums: listings.get(work_link(worknum))
 
     message = strings.INFO_ID_SEARCH_SKIPPED.format(size)
-    out = capsys.readouterr().out
-    assert out.count(message) == 1
+    assert caplog.messages.count(message) == 1
     # every failure still goes in the log
     assert [call.args[0]['message'] for call in fileops.write_log.call_args_list] == [message] * 3
 
@@ -1457,7 +1456,7 @@ def get_resume_link(fileops: MagicMock) -> str:
 
 
 @visit_listing_with
-def test_listing_skips_page_that_fails_to_load(visit_listing: VisitListing, capsys: pytest.CaptureFixture[str]) -> None:
+def test_listing_skips_page_that_fails_to_load(visit_listing: VisitListing, caplog: pytest.LogCaptureFixture) -> None:
     ao3, repo, fileops = make_ao3()
     serve_listing(repo, total_pages=3, failing=[2])
 
@@ -1468,11 +1467,11 @@ def test_listing_skips_page_that_fails_to_load(visit_listing: VisitListing, caps
     assert failure['link'] == listing_page_link(2)
     assert failure['message'] == strings.ERROR_LISTING_PAGE
     assert failure['error'] == 'page 2 timed out'
-    assert listing_page_link(2) in capsys.readouterr().out
+    assert strings.INFO_PAGE_FAILED.format(listing_page_link(2)) in caplog.messages
 
 
 @visit_listing_with
-def test_listing_ends_when_pages_in_a_row_fail_to_load(visit_listing: VisitListing, capsys: pytest.CaptureFixture[str]) -> None:
+def test_listing_ends_when_pages_in_a_row_fail_to_load(visit_listing: VisitListing, caplog: pytest.LogCaptureFixture) -> None:
     ao3, repo, fileops = make_ao3()
     failing = [2 + x for x in range(strings.AO3_LISTING_MAX_FAILED_PAGES)]
     serve_listing(repo, total_pages=failing[-1] + 5, failing=failing)
@@ -1487,7 +1486,7 @@ def test_listing_ends_when_pages_in_a_row_fail_to_load(visit_listing: VisitListi
     assert all(x['message'] == strings.ERROR_LISTING_PAGE for x in failures[:-1])
     # resuming has to start from the first page that was missed, not the last one that was tried
     assert get_resume_link(fileops) == listing_page_link(failing[0])
-    assert strings.INFO_PAGES_FAILED_STOP in capsys.readouterr().out
+    assert strings.INFO_PAGES_FAILED_STOP in caplog.messages
 
 
 @visit_listing_with

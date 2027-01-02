@@ -2,14 +2,13 @@
 
 import configparser
 import datetime
-import getpass
 import importlib
 import importlib.metadata
 import importlib.resources
 import json
 import os
 
-from ao3downloader import parse_text, strings
+from ao3downloader import console, parse_text, strings
 
 
 class FileOps:
@@ -25,7 +24,7 @@ class FileOps:
         try:
             os.makedirs(self.downloadfolder, exist_ok=True)
         except OSError:
-            print(strings.MESSAGE_DOWNLOAD_FOLDER_ERROR.format(self.downloadfolder))
+            console.logger.error(strings.MESSAGE_DOWNLOAD_FOLDER_ERROR.format(self.downloadfolder))
             raise
         if not os.path.exists(self.inifile):
             with importlib.resources.open_text(strings.SETTINGS_FOLDER_NAME, self.inifile) as f:
@@ -86,8 +85,8 @@ class FileOps:
             with importlib.resources.open_text(strings.SETTINGS_FOLDER_NAME, self.inifile) as f:
                 with open(new_inifile, 'w', encoding='utf-8') as ini_file:
                     ini_file.write(f.read())
-            print(strings.MESSAGE_INI_FILE_CHANGED.format(new_inifile))
-            print(ini_differences)
+            console.logger.warning(strings.MESSAGE_INI_FILE_CHANGED.format(new_inifile))
+            console.logger.warning(ini_differences)
 
 
     def write_log(self, log: dict) -> None:
@@ -130,19 +129,6 @@ class FileOps:
                 return json.load(f)
             except:
                 return {}
-
-
-    def setting(self, prompt: str, setting: str, save: bool = True, sensitive: bool = False) -> str:
-        value = self.get_setting(setting)
-        if value == '':
-            print(prompt)
-            if sensitive:
-                value = getpass.getpass()
-            else:
-                value = input()
-            if save:
-                self.save_setting(setting, value)
-        return value
 
 
     def load_logfile(self) -> list[dict]:
