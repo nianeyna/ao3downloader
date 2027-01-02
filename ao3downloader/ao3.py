@@ -334,6 +334,9 @@ class Ao3:
     def get_work_soup(self, work_url: str) -> BeautifulSoup:
         """Get the work page, proceeding through any gates"""
 
+        # image downloads require access to the full work on a single page
+        if self.images: work_url = parse_text.get_entire_work_url(work_url)
+
         thesoup = self.repo.get_soup(work_url)
         return self.proceed(thesoup)
 

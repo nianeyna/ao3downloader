@@ -17,6 +17,7 @@ from ao3downloader.repo import Repository
 
 
 WORK_URL = 'https://archiveofourown.org/works/123'
+ENTIRE_WORK_URL = parse_text.get_entire_work_url(WORK_URL)
 SERIES_URL = 'https://archiveofourown.org/series/456'
 LISTING_URL = 'https://archiveofourown.org/users/test/bookmarks'
 
@@ -193,6 +194,19 @@ def test_try_download_images() -> None:
     fileops.save_bytes.assert_any_call(os.path.join('images', 'My Work img001.jpg'), b'img2data')
 
 
+@pytest.mark.parametrize('link', [WORK_URL, WORK_URL + '/chapters/456'], ids=['work link', 'chapter link'])
+def test_try_download_images_requests_entire_work(link: str) -> None:
+    """The work page only shows one chapter of a multi-chapter work unless it is asked for all
+    of them, and images are read from the page."""
+    ao3, repo, _ = make_ao3(images=True)
+    repo.get_book.return_value = b'content'
+
+    with try_download_patches():
+        ao3.try_download(link, {})
+
+    repo.get_soup.assert_called_once_with(ENTIRE_WORK_URL)
+
+
 def test_try_download_image_error_does_not_abort() -> None:
     """A failed image download is logged but doesn't stop remaining images."""
     ao3, repo, fileops = make_ao3(images=True)
@@ -366,7 +380,7 @@ def test_try_download_from_blurb_gate_falls_back_to_work_page(ao3_kwargs: dict) 
         ao3.try_download(WORK_URL, {}, get_blurb_listing_soup())
 
     repo.get_book_response.assert_not_called()
-    repo.get_soup.assert_called_once_with(WORK_URL)
+    repo.get_soup.assert_called_once_with(ENTIRE_WORK_URL if ao3.images else WORK_URL)
 
 
 def test_try_download_from_blurb_no_blurb_falls_back_to_work_page() -> None:

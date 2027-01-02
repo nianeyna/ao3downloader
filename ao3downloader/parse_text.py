@@ -134,6 +134,16 @@ def get_id_search_url(worknums: list[str]) -> str:
     return strings.AO3_ID_SEARCH_URL.format(urlencode({strings.AO3_ID_SEARCH_PARAM: query}))
 
 
+def get_entire_work_url(link: str) -> str:
+    """
+    gets the link to the page that shows every chapter of an ao3 work at once
+    """
+
+    worknum = get_work_number(link)
+    if not worknum or strings.AO3_DOMAIN not in link.lower(): return link
+    return strings.AO3_ENTIRE_WORK_URL.format(worknum)
+
+
 def get_work_number(link: str) -> str | None:
     """
     gets the work number from an ao3 work link

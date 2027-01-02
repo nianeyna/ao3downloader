@@ -253,6 +253,30 @@ def test_get_work_number_returns_none_when_no_digits_after():
 # endregion
 
 
+# region get_entire_work_url
+
+@pytest.mark.parametrize('link', [
+    'https://archiveofourown.org/works/12345',
+    'https://archiveofourown.org/works/12345/chapters/67890',
+    'https://archiveofourown.org/works/12345?view_adult=true#workskin',
+    'http://ArchiveOfOurOwn.org/collections/somewhere/works/12345',
+])
+def test_get_entire_work_url_rebuilds_ao3_work_links(link: str) -> None:
+    """Chapter links only ever show one chapter, so the link has to point at the work itself."""
+    assert parse_text.get_entire_work_url(link) == 'https://archiveofourown.org/works/12345?view_full_work=true'
+
+
+@pytest.mark.parametrize('link', [
+    'https://example.com/works/12345',
+    'https://archiveofourown.org/series/12345',
+])
+def test_get_entire_work_url_leaves_other_links_alone(link: str) -> None:
+    """A work number from another site would find an unrelated ao3 work."""
+    assert parse_text.get_entire_work_url(link) == link
+
+# endregion
+
+
 # region get_series_number
 
 @pytest.mark.parametrize('link, expected', [

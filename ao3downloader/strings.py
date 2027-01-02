@@ -171,6 +171,7 @@ AO3_DOMAIN = 'archiveofourown.org'
 AO3_BASE_URL = 'https://' + AO3_DOMAIN
 AO3_LOGIN_URL = AO3_BASE_URL + '/users/login'
 AO3_MARK_READ_URL = AO3_BASE_URL + '/works/{}/mark_as_read'
+AO3_ENTIRE_WORK_URL = AO3_BASE_URL + '/works/{}?view_full_work=true'
 AO3_DOWNLOAD_PATH = '/downloads/'
 AO3_DOWNLOAD_URL = AO3_BASE_URL + AO3_DOWNLOAD_PATH + '{}/{}.{}?updated_at={}'
 AO3_ID_SEARCH_URL = AO3_BASE_URL + '/works/search?{}'
