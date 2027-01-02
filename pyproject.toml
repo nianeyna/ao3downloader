@@ -5,7 +5,7 @@ description = "Utility for downloading fanfiction in bulk from the Archive of Ou
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
-requires-python = ">=3.10,<3.13"
+requires-python = ">=3.10"
 authors = [
     { name = "nianeyna", email = "nianeyna@gmail.com" }
 ]
@@ -19,7 +19,7 @@ keywords = [
 ]
 dependencies = [
     "beautifulsoup4>=4.13.4",
-    "mobi>=0.3.3",
+    "mobi>=0.4.0",
     "pypdf>=7.4.2",
     "requests>=2.33.0",
     "tqdm>=4.67.1",
